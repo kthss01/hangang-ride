@@ -84,8 +84,8 @@ vec3 hgLamps(vec3 wp, vec3 wn){
   }
   if (uHead.w > 0.002){
     vec3 L = uHead.xyz - wp; float d2 = dot(L, L); L *= inversesqrt(d2);
-    float cone = smoothstep(0.82, 0.97, dot(-L, uHeadDir));
-    acc += vec3(0.95, 0.97, 1.0) * uHead.w * cone * max(dot(wn, L), 0.0) / (d2 + 1.0);
+    float cone = smoothstep(0.80, 0.995, dot(-L, uHeadDir)); cone *= cone;
+    acc += vec3(0.95, 0.97, 1.0) * uHead.w * cone * max(dot(wn, L), 0.0) / (d2 + 10.0);
   }
   return acc;
 }

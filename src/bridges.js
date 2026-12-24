@@ -46,9 +46,14 @@ function materials(T) {
   return { conc, steel, steelLit, lamp: lampMaterial('blamp', 'uLampOn * 6.0'), train: lampMaterial('train', 'mix( 0.0, 4.0, uNight )', 'vec3( 0.03, 0.04, 0.05 )') };
 }
 
+// 자전거가 부딪힐 수 있는 구조물 (길에서 가까운 것만)
+export const COLLIDERS = [];
+const solid = c => { const x = c.x ?? (c.x0 + c.x1) / 2, z = c.z ?? (c.z0 + c.z1) / 2; if (Math.abs(x - px(z)) < 60) COLLIDERS.push(c); };
+
 // 교각: 기둥 2개 + 받침보. 물 위면 우물통 기초를 단다.
 function pier(b, x, z0, hw, yTop, round = true, col = CONC) {
   const zs = hw > 6 ? [z0 - hw * 0.55, z0 + hw * 0.55] : [z0];
+  for (const z of zs) solid(round ? { x, z, r: 1.3 } : { x0: x - 1.3, x1: x + 1.3, z0: z - Math.min(hw * 0.4, 3), z1: z + Math.min(hw * 0.4, 3) });
   slab(b, x - 1.5, x + 1.5, yTop - 1.7, yTop, z0 - hw + 0.4, z0 + hw - 0.4, col);
   for (const z of zs) {
     const g = groundH(x, z), wet = g < WATER_Y, y0 = wet ? WATER_Y : g - 0.4;
@@ -145,7 +150,7 @@ function buildBridge(B, M, lf) {
       for (let i = 3; i <= 11; i += 2) strut(lit, a[i], c[i], 0.35, 0.35, STEEL.dongjak);
     }
     // 남쪽 끝 전망 카페 탑
-    for (const s of [-1, 1]) { slab(conc, px(z) - 22, px(z) - 12, 0, d.top + 9, z + s * (d.hw + 3.5) - 3.5, z + s * (d.hw + 3.5) + 3.5, CONC); slab(lit, px(z) - 23, px(z) - 11, d.top + 3, d.top + 8.4, z + s * (d.hw + 3.5) - 4, z + s * (d.hw + 3.5) + 4, [0.10, 0.16, 0.20]); }
+    for (const s of [-1, 1]) { solid({ x0: px(z) - 22, x1: px(z) - 12, z0: z + s * (d.hw + 3.5) - 3.5, z1: z + s * (d.hw + 3.5) + 3.5 }); slab(conc, px(z) - 22, px(z) - 12, 0, d.top + 9, z + s * (d.hw + 3.5) - 3.5, z + s * (d.hw + 3.5) + 3.5, CONC); slab(lit, px(z) - 23, px(z) - 11, d.top + 3, d.top + 8.4, z + s * (d.hw + 3.5) - 4, z + s * (d.hw + 3.5) + 4, [0.10, 0.16, 0.20]); }
     lampPosts(lamps, lf, xS, xN, z, d.hw, d.top);
   } else if (B.type === 'arch') {
     for (const d of B.decks) {
@@ -170,6 +175,7 @@ function buildBridge(B, M, lf) {
       for (let x = xS + 4; x < xN; x += 7.6) slab(steel, x - 0.14, x + 0.14, d.top - d.depth + 0.2, d.top - 0.5, z0 - d.hw, z0 + d.hw, col);
       for (const x of xs) {  // 화강석 교각 (물가름 모양)
         const gy = groundH(x, z0), y0 = gy < WATER_Y ? WATER_Y : gy - 0.4, yT = d.top - d.depth;
+        solid({ x0: x - 1.4, x1: x + 1.4, z0: z0 - d.hw - 0.6, z1: z0 + d.hw + 0.6 });
         slab(conc, x - 1.4, x + 1.4, y0, yT - 0.8, z0 - d.hw - 0.6, z0 + d.hw + 0.6, STONE); slab(conc, x - 1.9, x + 1.9, yT - 0.8, yT, z0 - d.hw - 1.0, z0 + d.hw + 1.0, STONE);
         if (gy < WATER_Y) slab(conc, x - 2.3, x + 2.3, WATER_Y, WATER_Y + 1.6, z0 - d.hw - 1.6, z0 + d.hw + 1.6, CONC_D);
       }

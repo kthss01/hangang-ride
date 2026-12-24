@@ -73,3 +73,38 @@ export class LightField {
   /** 화면 세로 픽셀 수와 시야각에 맞춰 점 크기 배율을 갱신 */
   setViewport(h, fovDeg) { if (this.uniforms) this.uniforms.uPx.value = h / (2 * Math.tan(fovDeg * Math.PI / 360)); }
 }
+
+// 매 프레임 위치가 바뀌는 소수의 광점 (자전거 전조등·후미등)
+const DVERT = `
+attribute vec3 aCol; attribute float aSize;
+uniform float uPx; uniform vec3 uFogP;
+varying vec3 vCol;
+void main(){
+  vec4 mv = modelViewMatrix * vec4( position, 1.0 );
+  gl_Position = projectionMatrix * mv;
+  float dist = max( -mv.z, 0.3 );
+  float want = aSize * uPx / dist, size = clamp( want, 1.6, 40.0 ), k = want / size;
+  vCol = aCol * ( max( k * k, 0.12 ) * exp( -dist * uFogP.x * 1.4 ) );
+  gl_PointSize = size;
+}`;
+export class DynamicLights {
+  constructor(max = 64) {
+    this.max = max; this.n = 0;
+    const g = new THREE.BufferGeometry();
+    this.pos = new THREE.BufferAttribute(new Float32Array(max * 3), 3); this.col = new THREE.BufferAttribute(new Float32Array(max * 3), 3); this.size = new THREE.BufferAttribute(new Float32Array(max), 1);
+    for (const a of [this.pos, this.col, this.size]) a.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', this.pos); g.setAttribute('aCol', this.col); g.setAttribute('aSize', this.size);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); g.setDrawRange(0, 0);
+    this.uniforms = { uFogP: U.uFogP, uPx: { value: 600 } };
+    this.mesh = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: DVERT, fragmentShader: FRAG, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 951; this.mesh.matrixAutoUpdate = false;
+  }
+  begin() { this.n = 0; }
+  push(p, r, g, b, size) {
+    if (this.n >= this.max) return;
+    const i = this.n++;
+    this.pos.setXYZ(i, p.x, p.y, p.z); this.col.setXYZ(i, r, g, b); this.size.setX(i, size);
+  }
+  end() { this.pos.needsUpdate = this.col.needsUpdate = this.size.needsUpdate = true; this.mesh.geometry.setDrawRange(0, this.n); }
+  setViewport(h, fovDeg) { this.uniforms.uPx.value = h / (2 * Math.tan(fovDeg * Math.PI / 360)); }
+}

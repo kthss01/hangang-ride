@@ -135,14 +135,15 @@ const LEAF_MAP = `
   vec4 sampledDiffuseColor = texture2D( map, vMapUv );
   vec2 hgTw = vMapUv * 1024.0;
   float hgLod = max( 0.0, 0.5 * log2( max( dot( dFdx( hgTw ), dFdx( hgTw ) ), dot( dFdy( hgTw ), dFdy( hgTw ) ) ) ) );
-  sampledDiffuseColor.a = mix( clamp( sampledDiffuseColor.a * ( 1.0 + min( hgLod, 4.0 ) * 0.30 ), 0.0, 1.0 ), 1.0, vTrunk );
+  sampledDiffuseColor.a = mix( clamp( sampledDiffuseColor.a * ( 1.0 + min( hgLod, 4.0 ) * HG_ABOOST ), 0.0, 1.0 ), 1.0, vTrunk );
   sampledDiffuseColor.rgb = mix( sampledDiffuseColor.rgb, vec3( 1.0 ), vTrunk );
   diffuseColor *= sampledDiffuseColor;
 #endif`;
 
-function foliageMaterials(tex, trans) {
+function foliageMaterials(tex, trans, boost = 0.30) {
+  const ab = boost.toFixed(3);
   const mat = patch(new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, alphaTest: 0.42, alphaToCoverage: true, roughness: 0.6, metalness: 0, vertexColors: true }), {
-    key: 'leaf', foliage: true, trans, spec: 0.3,
+    key: 'leaf' + ab, foliage: true, trans, spec: 0.3, defines: { HG_ABOOST: ab },
     vpars: WIND_GLSL.replace('uniform float uTime; uniform vec4 uWind;', 'uniform float uTime; uniform vec4 uWind; varying float vTrunk;'),
     vrep: [['#include <begin_vertex>', WIND_APPLY]],
     fpars: 'varying float vTrunk;\n',
@@ -154,7 +155,8 @@ function foliageMaterials(tex, trans) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTrunk;\n' + WIND_GLSL).replace('#include <begin_vertex>', WIND_APPLY);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTrunk;').replace('#include <map_fragment>', LEAF_MAP);
   };
-  depth.customProgramCacheKey = () => 'hg:leafdepth';
+  depth.defines = { HG_ABOOST: ab };
+  depth.customProgramCacheKey = () => 'hg:leafdepth' + ab;
   return { mat, depth };
 }
 
@@ -163,7 +165,7 @@ const SPECIES = {
   zelkova: { tex: 'leaf', R: 0.27, depth: 3, segs: [4, 4, 3, 3], len: [2.8, 4.6, 2.7, 1.4], kids: [5, 4, 3], from: [0.68, 0.35, 0.3], spread: [0.62, 0.7, 0.8], taper: [0.8, 0.5, 0.5, 0.4], kr: [0.6, 0.6, 0.6], wob: [0.06, 0.2, 0.3, 0.4], lift: [0, 0.05, 0.02, 0], leafN: 9, leafS: [1.0, 1.55], leafR: 0.6, tint: [0.95, 1.0, 0.82] },
   cherry: { tex: 'leaf', R: 0.21, depth: 3, segs: [3, 4, 3, 3], len: [1.9, 3.7, 2.3, 1.2], kids: [4, 4, 3], from: [0.7, 0.3, 0.3], spread: [0.95, 0.75, 0.85], taper: [0.85, 0.5, 0.5, 0.4], kr: [0.62, 0.6, 0.6], wob: [0.1, 0.25, 0.3, 0.4], lift: [0, 0.03, 0.0, -0.03], leafN: 9, leafS: [0.95, 1.4], leafR: 0.55, tint: [0.80, 0.92, 0.80] },
   poplar: { tex: 'leaf', R: 0.3, depth: 2, segs: [9, 3, 2], len: [15.5, 2.9, 1.1], kids: [30, 3], from: [0.15, 0.3], spread: [0.8, 0.6], taper: [0.2, 0.5, 0.4], kr: [0.3, 0.6], wob: [0.03, 0.2, 0.3], lift: [0, 0.14, 0.05], lenFall: 0.78, leafN: 6, leafS: [1.0, 1.5], leafR: 0.45, leafOn2: true, tint: [0.86, 1.02, 0.70] },
-  willow: { tex: 'willow', R: 0.3, depth: 3, segs: [3, 4, 4, 3], len: [2.4, 4.3, 2.9, 1.7], kids: [4, 4, 3], from: [0.7, 0.35, 0.3], spread: [0.8, 0.75, 0.9], taper: [0.85, 0.5, 0.5, 0.4], kr: [0.62, 0.6, 0.6], wob: [0.12, 0.25, 0.3, 0.3], lift: [0, 0.03, -0.10, -0.28], leafN: 5, leafS: [0.9, 1.3], leafR: 0.3, strands: true, tint: [1.0, 1.0, 0.85] },
+  willow: { tex: 'willow', R: 0.3, depth: 3, segs: [3, 4, 4, 3], len: [2.4, 4.3, 2.9, 1.7], kids: [4, 4, 3], from: [0.7, 0.35, 0.3], spread: [0.8, 0.75, 0.9], taper: [0.85, 0.5, 0.5, 0.4], kr: [0.62, 0.6, 0.6], wob: [0.12, 0.25, 0.3, 0.3], lift: [0, 0.03, -0.10, -0.28], leafN: 8, leafS: [0.9, 1.3], leafR: 0.42, strands: true, tint: [1.0, 1.0, 0.85] },
   bush: { tex: 'leaf', bush: true, leafS: [0.9, 1.4], tint: [0.78, 0.9, 0.7] },
 };
 // 같은 수종이라도 모양이 다른 개체를 섞는다 [수종, 시드]
@@ -267,7 +269,7 @@ function addCards(o, cards, P, order, scale, r) {
     const tr = 0.9 + 0.2 * r(), tg = 0.92 + 0.16 * r(), tb = 0.85 + 0.3 * r();
     const col = [ao * tr * P.tint[0], ao * tg * P.tint[1], ao * tb * P.tint[2]];
     if (P.strands) {
-      const a = r() * TAU, w = cd.s * scale, h = Math.min((2.4 + 1.5 * r()) * Math.sqrt(scale), cd.c.y - 0.9);
+      const a = r() * TAU, w = cd.s * scale * (0.62 + 0.5 * r()), h = Math.min((1.5 + 2.6 * r() * r() + 1.0 * r()) * Math.sqrt(scale), cd.c.y - 0.7 - 0.6 * r());
       if (h < 0.8) continue;
       t.set(Math.cos(a) * w / 2, 0, Math.sin(a) * w / 2);
       const flip = r() < 0.5, u0 = flip ? 1 : 0, u1 = flip ? 0 : 1;
@@ -580,8 +582,8 @@ export class Vegetation {
     this.tex = { leaf: broadleafAtlas(), willow: willowTexture(), reed: reedTexture() };
     this.fol = {
       leaf: foliageMaterials(this.tex.leaf),
-      willow: foliageMaterials(this.tex.willow, 'vec3(1.25,1.40,0.50)'),
-      reed: foliageMaterials(this.tex.reed, 'vec3(1.10,1.25,0.50)'),
+      willow: foliageMaterials(this.tex.willow, 'vec3(1.25,1.40,0.50)', 0.06),
+      reed: foliageMaterials(this.tex.reed, 'vec3(1.10,1.25,0.50)', 0.16),
     };
     this.fol.reed.mat.roughness = 0.75;
     this.barkMat = patch(new THREE.MeshStandardMaterial({ map: T.bark.map, normalMap: T.bark.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.92, metalness: 0 }), {
@@ -619,7 +621,7 @@ export class Vegetation {
   buildSection(i, group) {
     const { trees, reeds } = placeSection(i), zA = Z_MAX - i * SECTION, nCh = SECTION / CHUNK;
     const sec = { zA, chunks: [], far: null, reeds: null };
-    for (const t of trees) { const vs = this.byName[t.sp]; t.v = vs[((t.tint * 977) | 0) % vs.length]; }
+    for (const t of trees) { const vs = this.byName[t.sp]; t.v = vs[((t.tint * 977) | 0) % vs.length]; if (t.sp !== 'bush') (this.trunks ||= []).push({ x: t.x, z: t.z, r: 0.1 + 0.16 * t.s }); }
     for (let c = 0; c < nCh; c++) {
       const ch = { zA: zA - c * CHUNK, hi: [], lo: [] }, by = new Map();
       for (const t of trees) {

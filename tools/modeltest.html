@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>모델 뷰어 (개발용)</title>
+<style>
+html,body{margin:0;height:100%;background:#7f8a93;overflow:hidden}
+canvas{width:100vw;height:100vh;display:block}
+#info{position:fixed;left:8px;top:8px;color:#fff;font:12px/1.4 monospace;white-space:pre;text-shadow:0 1px 2px #000}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas><div id="info"></div>
+<script type="module">
+// 자전거·사람 모델 확인용 뷰어. 게임 본편과 무관한 개발 도구.
+// 콘솔에서 __mt.shot('all' | 'road-side' | 'road-front' | 'road-34' | 'fp' | 'city-side' | 'walk' | 'lo' | 'side:<이름>' | 'front:<이름>' | 'back:<이름>' | '34:<이름>')
+//          __mt.pose({ crank, steer, tuck, look, lean, effort, stand, phase }), __mt.info()
+import * as THREE from '../vendor/three.module.min.js';
+import { U } from '../src/materials.js';
+import { makeNoiseTexture } from '../src/texgen.js';
+import { makeBike } from '../src/bike.js';
+import { makeHuman } from '../src/human.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.15;
+U.tNoise.value = makeNoiseTexture();
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8d98a3);
+// 금속 반사용 간이 환경
+{
+  const es = new THREE.Scene();
+  es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 12), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 vP; void main(){ float h = normalize(vP).y; vec3 c = h > 0.0 ? mix(vec3(0.95,0.97,1.0), vec3(0.32,0.5,0.85), pow(h, 0.5)) : mix(vec3(0.6,0.6,0.58), vec3(0.25,0.26,0.24), pow(-h, 0.4)); float s = pow(max(dot(normalize(vP), normalize(vec3(0.4,0.75,-0.5))), 0.0), 60.0); gl_FragColor = vec4(c + vec3(6.0) * s, 1.0); }',
+  })));
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromScene(es, 0.02).texture; scene.environmentIntensity = 0.9;
+}
+const sun = new THREE.DirectionalLight(0xfff2e0, 2.6);
+sun.position.set(5, 9, -6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 0.5, far: 40 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x6f7376, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const grid = new THREE.GridHelper(20, 20, 0x333333, 0x5a5e61); grid.position.y = 0.002; scene.add(grid);
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 200);
+const items = {};
+
+function rider(name, x, z, kind, bikeOpts, humanOpts, crank, extra = {}) {
+  const bike = makeBike({ kind, ...bikeOpts }), man = makeHuman(humanOpts);
+  bike.group.position.set(x, 0, z); scene.add(bike.group); bike.group.add(man.mesh);
+  const st = { crank, steer: 0, tuck: kind === 'road' ? 0.5 : 0.1, look: 0, lean: 0, effort: 0, stand: 0, ...extra };
+  const it = { type: 'rider', root: bike.group, bike, man, st, pos: [x, 0, z] };
+  it.upd = () => {
+    bike.set({ wheelAngle: st.crank * 2.3, crankAngle: st.crank, steer: st.steer });
+    man.poseRide(bike.anchors(), { crank: st.crank, tuck: st.tuck, look: st.look, lean: st.lean, effort: st.effort, stand: st.stand });
+    bike.setPedalPitch(man.footPitchL, man.footPitchR);
+  };
+  it.upd(); items[name] = it; return it;
+}
+function person(name, x, z, humanOpts, mode, phase = 0) {
+  const man = makeHuman(humanOpts);
+  man.mesh.position.set(x, 0, z); scene.add(man.mesh);
+  const it = { type: mode, root: man.mesh, man, st: { phase, look: 0, lean: 0 }, pos: [x, 0, z] };
+  it.upd = () => {
+    if (mode === 'walk') man.poseWalk(it.st.phase, { look: it.st.look, lean: it.st.lean });
+    else if (mode === 'run') man.poseRun(it.st.phase, { look: it.st.look, lean: it.st.lean });
+    else if (mode === 'sit') man.poseSit({ seatH: 0.44, look: it.st.look });
+    else man.poseStand({ t: it.st.phase, look: it.st.look });
+  };
+  it.upd(); items[name] = it; return it;
+}
+
+// 로드바이크 + 로드 라이더: 크랭크 0/90/180/270°
+[0, 90, 180, 270].forEach((deg, k) => rider('r' + deg, -5, -3.6 + k * 2.4, 'road', { color: [0x1f6fd0, 0xc62828, 0x1d1f22, 0xf2f2f2][k], seed: k + 1 }, { seed: k + 3, outfit: 'roadie', gender: k === 2 ? 'f' : 'm' }, deg * Math.PI / 180));
+rider('city', -1.5, 0, 'city', { color: 0x86c540, seed: 2 }, { seed: 11, outfit: 'casual', helmet: false }, 1.1);
+person('walkA', 0.5, 0, { seed: 21, outfit: 'walker' }, 'walk', 0);
+person('walkB', 1.6, 0, { seed: 22, outfit: 'casual', gender: 'f' }, 'walk', 1.9);
+person('run', 2.9, 0, { seed: 23, outfit: 'runner' }, 'run', 0.6);
+person('stand', 4.1, 0, { seed: 24, outfit: 'casual' }, 'stand', 0.5);
+person('sit', 5.3, 0, { seed: 25, outfit: 'walker', gender: 'f' }, 'sit', 0);
+{ const bench = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.44, 0.45), new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.8 })); bench.position.set(5.3, 0.22, 0.12); bench.castShadow = bench.receiveShadow = true; scene.add(bench); items.sit.extra = bench; }
+// 저 LOD
+rider('loRoad', -1.5, 4.5, 'road', { color: 0xe85d04, lod: 'lo', seed: 5 }, { seed: 31, outfit: 'roadie', lod: 'lo' }, 2.0);
+rider('loCity', 0.5, 4.5, 'city', { color: 0x86c540, lod: 'lo', seed: 6 }, { seed: 32, outfit: 'casual', lod: 'lo', gender: 'f', helmet: false }, 4.0);
+person('loWalk', 2.2, 4.5, { seed: 33, outfit: 'walker', lod: 'lo' }, 'walk', 1.0);
+person('loRun', 3.4, 4.5, { seed: 34, outfit: 'runner', lod: 'lo', gender: 'f' }, 'run', 2.2);
+person('loStand', 4.6, 4.5, { seed: 35, outfit: 'casual', lod: 'lo' }, 'stand', 0);
+
+const VIEWS = {
+  all: { pos: [1.5, 3.4, -11.5], tgt: [0, 0.8, 0.8], fov: 46 },
+  'road-side': { solo: ['r0', 'r90', 'r180', 'r270'], pos: [3.2, 1.25, 0], tgt: [-5, 0.85, 0], fov: 50 },
+  'road-front': { solo: ['r90'], rel: 'r90', pos: [0, 1.15, -3.0], tgt: [0, 0.95, 0], fov: 38 },
+  'road-34': { solo: ['r90'], rel: 'r90', pos: [1.7, 1.45, -2.1], tgt: [0, 0.85, -0.1], fov: 42 },
+  'city-side': { solo: ['city'], rel: 'city', pos: [2.9, 1.1, -0.05], tgt: [0, 0.8, -0.05], fov: 40 },
+  walk: { solo: ['walkA', 'walkB', 'run', 'stand', 'sit'], pos: [2.9, 1.25, -5.6], tgt: [2.9, 0.9, 0], fov: 46 },
+  lo: { solo: ['loRoad', 'loCity', 'loWalk', 'loRun', 'loStand'], pos: [1.5, 1.4, -1.6], tgt: [1.5, 0.85, 4.5], fov: 44 },
+};
+const REL = { side: [[2.8, 1.05, 0], [0, 0.85, 0]], left: [[-2.8, 1.05, 0], [0, 0.85, 0]], front: [[0, 1.15, -3], [0, 0.9, 0]], back: [[0, 1.3, 3.1], [0, 0.9, 0]], 34: [[1.7, 1.45, -2.1], [0, 0.85, 0]], b34: [[1.6, 1.5, 2.3], [0, 0.9, 0]], top: [[0.01, 3.6, 0.3], [0, 0.6, 0]], close: [[0.9, 1.35, -0.9], [0, 1.15, 0]] };
+
+function size() {
+  const w = canvas.clientWidth || 1024, h = canvas.clientHeight || 768;
+  if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+}
+function solo(list) { for (const k in items) { const v = !list || list.includes(k); items[k].root.visible = v; if (items[k].extra) items[k].extra.visible = v; } }
+function shot(name = 'all', o = {}) {
+  size();
+  let v = VIEWS[name];
+  for (const k in items) if (items[k].man) items[k].man.setHeadVisible(true);
+  if (name === 'fp') {
+    const it = items[o.item || 'r90'], eye = it.man.eye.clone();
+    solo([o.item || 'r90']); it.man.setHeadVisible(false);
+    it.root.updateMatrixWorld(true); it.root.localToWorld(eye);
+    camera.position.copy(eye); camera.fov = o.fov || 78; camera.rotation.set(o.pitch ?? -0.42, o.yaw || 0, 0, 'YXZ');
+  } else {
+    if (!v && name.includes(':')) { const [kind, item] = name.split(':'), r = REL[kind]; v = { solo: [item], rel: item, pos: r[0], tgt: r[1], fov: 40 }; }
+    v = { ...v, ...o };
+    solo(v.solo);
+    const base = v.rel ? items[v.rel].pos : [0, 0, 0];
+    camera.position.set(v.pos[0] + base[0], v.pos[1] + base[1], v.pos[2] + base[2]);
+    camera.fov = v.fov || 45;
+    camera.lookAt(v.tgt[0] + base[0], v.tgt[1] + base[1], v.tgt[2] + base[2]);
+  }
+  camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
+  const r = renderer.info.render;
+  document.getElementById('info').textContent = `${name}  calls ${r.calls}  tris ${r.triangles}`;
+  return { view: name, calls: r.calls, tris: r.triangles, w: canvas.width, h: canvas.height };
+}
+// 연속 사진: 한 항목의 위상(사람) 또는 크랭크 각(라이더)을 n 등분해 격자로 그린다. o = { n, cols, view, fov, pos, tgt, travel }
+function strip(name, o = {}) {
+  size();
+  const it = items[name], n = o.n || 8, cols = o.cols || 4, rows = Math.ceil(n / cols), W = canvas.width, H = canvas.height;
+  const r = REL[o.view || 'side'], pos = o.pos || r[0], tgt = o.tgt || r[1], base = it.pos, vw = Math.floor(W / cols), vh = Math.floor(H / rows);
+  for (const k in items) if (items[k].man) items[k].man.setHeadVisible(true);
+  solo([name]);
+  renderer.setScissorTest(true);
+  for (let k = 0; k < n; k++) {
+    const ph = (o.from || 0) + k / n * (o.span || Math.PI * 2);
+    if (it.type === 'rider') it.st.crank = ph; else it.st.phase = ph;
+    it.upd();
+    const x = (k % cols) * vw, y = H - (Math.floor(k / cols) + 1) * vh;
+    renderer.setViewport(x, y, vw, vh); renderer.setScissor(x, y, vw, vh);
+    camera.aspect = vw / vh; camera.fov = o.fov || 38;
+    camera.position.set(pos[0] + base[0], pos[1] + base[1], pos[2] + base[2]);
+    camera.lookAt(tgt[0] + base[0], tgt[1] + base[1], tgt[2] + base[2]);
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+  }
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+  document.getElementById('info').textContent = `strip ${name}`;
+  return 'ok';
+}
+function pose(o = {}) {
+  for (const k in items) {
+    const it = items[k];
+    for (const key in o) { if (key === 'phase' && it.type === 'rider') continue; if (key in it.st) it.st[key] = o[key]; }
+    it.upd();
+  }
+  return 'ok';
+}
+function info() {
+  const out = { bikes: {}, humans: {} };
+  for (const k in items) { const it = items[k]; if (it.bike) out.bikes[k] = { ...it.bike.tris, wheelRadius: it.bike.wheelRadius, rearZ: it.bike.rearZ, frontZ: +it.bike.frontZ.toFixed(3), saddleY: +it.bike.saddleHeight.toFixed(3) }; out.humans[k] = { tris: it.man.tris, outfit: it.man.outfit, g: it.man.gender, lod: it.man.lod, eye: it.man.eye.toArray().map(v => +v.toFixed(3)) }; }
+  return out;
+}
+// 사람만 숨기거나 다시 보이게 (자전거만 살펴볼 때)
+function men(vis = true) { for (const k in items) items[k].man.mesh.visible = vis; return vis; }
+window.__mt = { THREE, renderer, scene, camera, items, shot, strip, pose, info, solo, men };
+shot('all');
+</script>
+</body>
+</html>

@@ -11,6 +11,7 @@ import { Vegetation } from './vegetation.js';
 import { City } from './city.js';
 import { Bridges } from './bridges.js';
 import { Props } from './props.js';
+import { Game } from './game.js';
 import * as W from './world.js';
 
 const $ = id => document.getElementById(id);
@@ -18,13 +19,15 @@ const canvas = $('view');
 // rAF 가 멈춘 탭(백그라운드)에서도 로딩이 진행되도록 타이머와 경쟁시킨다
 const tick = () => new Promise(r => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 80); });
 
+// scale = 내부 렌더 해상도 배율, hi/far/sh = 식생 LOD·그림자 거리
 export const QUALITY = {
-  low: { label: '낮음', scale: 0.66, msaa: 2, shadow: 1024, refl: 0.3, dpr: 1 },
-  mid: { label: '보통', scale: 0.85, msaa: 4, shadow: 1024, refl: 0.45, dpr: 1.25 },
-  high: { label: '높음', scale: 1.0, msaa: 4, shadow: 2048, refl: 0.5, dpr: 1.5 },
+  low: { label: '낮음', scale: 0.62, msaa: 2, shadow: 1024, refl: 0.3, dpr: 1, grass: 0.5, hi: 70, far: 380, sh: 230 },
+  mid: { label: '보통', scale: 0.85, msaa: 4, shadow: 1024, refl: 0.45, dpr: 1.25, grass: 1, hi: 95, far: 470, sh: 400 },
+  high: { label: '높음', scale: 1.0, msaa: 4, shadow: 2048, refl: 0.5, dpr: 1.5, grass: 1, hi: 120, far: 560, sh: 400 },
 };
 
-const app = { quality: 'mid', time: 0, sections: [], running: false, frameNo: 0, shadowForce: 4, dbg: {} };
+// auto = 프레임 시간을 보고 해상도(drs)와 단계를 스스로 조절
+const app = { quality: 'mid', auto: true, drs: 1, ft: 16, time: 0, sections: [], running: false, frameNo: 0, shadowForce: 4, dbg: {} };
 window.__hg = app;
 
 function progress(p, msg) { $('lfill').style.width = (p * 100).toFixed(0) + '%'; if (msg) $('lmsg').textContent = msg; }
@@ -102,18 +105,56 @@ async function init() {
   props.finish(scene);
   await tick();
 
-  // 임시 카메라 (플레이어 모듈 연결 전)
-  app.cam = { x: W.px(0) + 1, y: 1.6, z: 0, yaw: W.pathYaw(0), pitch: -0.06 };
+  progress(0.76, '자전거와 사람들');
+  await tick();
+  app.cam = { x: W.px(0) + 1, y: 1.6, z: 0, yaw: W.pathYaw(0), pitch: -0.06 };   // 디버그용 자유 카메라
+  const game = new Game(app); app.game = game;
+  { let k = 0; for (const _ of game.buildNpcs(12, 16, 6)) { if (++k % 4 === 0) { progress(0.76 + 0.14 * k / 34); await tick(); } } }
 
   resize();
   addEventListener('resize', resize);
+  progress(0.92, '셰이더 준비');
+  await tick();
+  // 로딩 화면 뒤에서 몇 프레임을 미리 그려 셰이더를 컴파일하고, 걸린 시간으로 화질 단계를 고른다
+  const gl = renderer.getContext(), px1 = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1);
+  frame(0.016); sync(); await tick(); frame(0.016); sync();
+  const t0 = performance.now();
+  for (let i = 0; i < 4; i++) frame(0.016);
+  sync();
+  const ms = (performance.now() - t0) / 4;
+  app.benchMs = ms;
+  if (app.auto) { const q = ms > 34 ? 'low' : ms < 9.5 ? 'high' : 'mid'; if (q !== app.quality) { app.quality = q; applyQuality(); } if (ms > 22) { app.drs = W.clamp(Math.sqrt(20 / ms), 0.6, 1); resize(); } }
+
   progress(1, '완료');
   await tick();
+  game.menu();
+  // 새 버전 게시로 페이지가 다시 열리면 달리던 자리에서 이어 간다
+  const hot = window.claude?.hot;
+  try {
+    hot?.snapshot?.(() => game.snapshot());
+    if (hot?.ready) hot.ready(d => { try { game.restore(d); } catch (e) { console.warn(e); } }); else game.restore(hot?.data ?? {});
+  } catch (e) { console.warn(e); }
   $('loading').classList.add('out');
   setTimeout(() => { $('loading').hidden = true; }, 700);
   app.running = true; app.last = performance.now();
   requestAnimationFrame(loop);
 }
+
+/** 화질 단계 적용: 그림자 해상도, 잔디 밀도, 렌더 타깃 크기 */
+function applyQuality() {
+  const q = QUALITY[app.quality];
+  for (const l of app.csm.lights) {
+    if (l.shadow.mapSize.x !== q.shadow) { l.shadow.mapSize.set(q.shadow, q.shadow); if (l.shadow.map) { l.shadow.map.dispose(); l.shadow.map = null; } }
+  }
+  app.veg.setGrassDensity(q.grass);
+  app.shadowForce = 4;
+  resize();
+}
+app.setQuality = key => {
+  app.auto = key === 'auto';
+  if (!app.auto) { app.quality = key; app.drs = 1; }
+  applyQuality();
+};
 
 function resize() {
   const q = QUALITY[app.quality];
@@ -121,22 +162,44 @@ function resize() {
   const w = Math.max(320, Math.round(canvas.clientWidth * dpr)), h = Math.max(240, Math.round(canvas.clientHeight * dpr));
   app.renderer.setSize(w, h, false);
   app.camera.aspect = w / h; app.camera.updateProjectionMatrix();
-  app.post.setSize(w * q.scale, h * q.scale, q.msaa);
-  app.water.setSize(w * q.scale * q.refl, h * q.scale * q.refl);
+  const k = q.scale * app.drs;
+  app.post.setSize(w * k, h * k, q.msaa);
+  app.water.setSize(w * k * q.refl, h * k * q.refl);
   app.csm.updateFrustums();
-  for (const o of [app.city, app.bridges, app.props]) o.setViewport(h * q.scale, app.camera.fov);
+  app.viewH = h * k;
+  app.onFov(app.camera.fov);
+  app.info = `${Math.round(w * k)}×${Math.round(h * k)} ${q.label}${app.auto ? '(자동)' : ''}`;
+}
+// 광점 크기는 화면 높이와 시야각에 맞춘다
+app.onFov = fov => { for (const o of [app.city, app.bridges, app.props, app.game && app.game.npcs]) if (o) o.setViewport(app.viewH, fov); };
+
+// 자동 화질: 느리면 해상도를 낮추고, 그래도 느리면 단계를 내린다. 여유가 있으면 되돌린다.
+function autoTune() {
+  if (!app.auto || app.frameNo % 50 !== 0 || app.frameNo < 100) return;
+  const ft = app.ft, order = ['low', 'mid', 'high'], i = order.indexOf(app.quality);
+  if (ft > 23.5) {
+    if (app.drs > 0.6) { app.drs = Math.max(0.6, app.drs - 0.08); resize(); }
+    else if (i > 0 && ft > 28) { app.quality = order[i - 1]; app.drs = 0.85; applyQuality(); }
+  } else if (ft < 17.4 && app.frameNo % 150 === 0) {
+    if (app.drs < 1) { app.drs = Math.min(1, app.drs + 0.06); resize(); }
+    else if (i < 2 && ft < 12) { app.quality = order[i + 1]; app.drs = 0.8; applyQuality(); }
+  }
 }
 
 function frame(dt) {
   const { renderer, scene, camera, csm, env, post, water } = app;
   app.time += dt;
   U.uTime.value = app.time;
+  if (app.game && !app.dbg.freeCam) app.game.update(dt);
+  else {
+    const c = app.cam;
+    camera.position.set(c.x, c.y, c.z);
+    camera.rotation.set(c.pitch, c.yaw, 0, 'YXZ');
+    camera.updateMatrixWorld();
+  }
   env.update(dt, csm);
-  const c = app.cam;
-  camera.position.set(c.x, c.y, c.z);
-  camera.rotation.set(c.pitch, c.yaw, 0, 'YXZ');
-  camera.updateMatrixWorld();
-  app.veg.update(camera);
+  const q = QUALITY[app.quality];
+  app.veg.update(camera, q.hi, q.far, q.sh);
   app.city.update(app.time, camera, env.night);
   app.bridges.update(app.time, camera);
   csm.update();
@@ -152,23 +215,29 @@ function frame(dt) {
 }
 app.frame = frame;
 // 디버그: 카메라를 옮기고 n 프레임을 직접 그린다 (백그라운드 탭에서는 rAF 가 돌지 않는다)
-app.view = (o = {}, n = 2) => {
-  Object.assign(app.cam, o);
-  if (o.z !== undefined && o.x === undefined) { app.cam.x = W.px(o.z) + (o.d ?? 1); if (o.yaw === undefined) app.cam.yaw = W.pathYaw(o.z); }
-  app.shadowForce = 3;
+function timed(n, dt) {
   const gl = app.renderer.getContext(), px1 = new Uint8Array(4);
-  frame(0.016); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1); // 셰이더 컴파일·그림자 갱신을 측정에서 뺀다
+  frame(dt); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1); // 셰이더 컴파일·그림자 갱신을 측정에서 뺀다
   const t0 = performance.now();
-  for (let i = 0; i < n; i++) frame(0.016);
+  for (let i = 0; i < n; i++) frame(dt);
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1);
   const r = app.renderer.info.render;
   return { ms: +((performance.now() - t0) / n).toFixed(1), calls: r.calls, tris: r.triangles, programs: app.renderer.info.programs.length };
+}
+app.view = (o = {}, n = 2) => {
+  Object.assign(app.cam, o);
+  if (o.z !== undefined && o.x === undefined) { app.cam.x = W.px(o.z) + (o.d ?? 1); if (o.yaw === undefined) app.cam.yaw = W.pathYaw(o.z); }
+  app.shadowForce = 3; app.dbg.freeCam = true;
+  try { return timed(n, 0.016); } finally { app.dbg.freeCam = false; }
 };
+// 디버그: 게임을 n 프레임 진행시킨다 (게임 카메라 사용)
+app.run = (n = 2, dt = 1 / 60) => timed(n, dt);
 
 function loop(now) {
   if (!app.running) return;
   const dt = Math.min(0.05, (now - app.last) / 1000); app.last = now;
-  try { frame(dt); } catch (e) { app.running = false; fail(e); return; }
+  app.ft += (dt * 1000 - app.ft) * 0.06;
+  try { frame(dt); autoTune(); } catch (e) { app.running = false; fail(e); return; }
   requestAnimationFrame(loop);
 }
 
