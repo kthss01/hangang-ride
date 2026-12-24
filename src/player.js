@@ -66,12 +66,17 @@ export class Player {
     p.effort = clamp(p.power / P_SPRINT * 0.75 + (1 - p.stamina) * 0.55, 0, 1);
 
     // --- 조향: 입력은 목표 선회율, 손을 놓으면 길의 방향을 따라간다
-    const aLat = surf === 'grass' ? 2.4 : 4.4;
+    const aLat = surf === 'grass' ? 3.4 : 4.4;
     const wMax = Math.min(p.v / 2.6, aLat / Math.max(p.v, 0.6));
     const yawPath = pathYaw(p.z), err = wrapPi(yawPath - p.yaw);
     const ff = p.v > 0.5 ? wrapPi(pathYaw(p.z - Math.cos(p.yaw) * p.v * 0.35) - yawPath) / 0.35 : 0;
     const free = 1 - Math.min(1, Math.abs(inp.steer) * 1.6);
-    let wT = -inp.steer * wMax * 0.85 + free * p.assist * (ff + clamp(err * 2.4, -0.7 * wMax, 0.7 * wMax));
+    // 키를 누르고 있어도 길 방향에서 벗어나는 각은 속도에 맞춰 제한한다 (옆으로 초속 1.7 m 정도) — 좁은 길에서 다루기 쉽게
+    const off = -err, maxA = clamp(1.7 / Math.max(p.v, 0.5), 0.16, 0.6);
+    let us = -inp.steer;
+    if (us * off > 0) us *= clamp((maxA - Math.abs(off)) / 0.12, 0, 1);
+    let wT = us * wMax * 0.85 + free * p.assist * (ff + clamp(err * 2.4, -0.7 * wMax, 0.7 * wMax));
+    if (Math.abs(off) > maxA) wT += Math.sign(err) * Math.min(Math.abs(off) - maxA, 0.3) * 2.0;
     if (err > 1.1) wT = Math.max(wT, wMax * 0.6); else if (err < -1.1) wT = Math.min(wT, -wMax * 0.6);   // 역주행 방지
     p.omega += (wT - p.omega) * Math.min(1, dt / 0.14);
     p.yaw = wrapPi(p.yaw + p.omega * dt);

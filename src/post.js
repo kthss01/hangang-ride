@@ -32,7 +32,8 @@ void main(){
 const COMPOSITE = `
 precision highp float; varying vec2 vUv;
 uniform sampler2D tScene, tBloom;
-uniform float uBloom, uBloomN, uExposure, uVig, uGrain, uTime, uCA, uBlur, uSat, uContrast, uFade;
+uniform float uBloom, uBloomN, uExposure, uVig, uGrain, uTime, uCA, uBlur, uSat, uContrast, uFade, uSharp;
+uniform vec2 uTexel;
 uniform vec3 uLift;
 float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 // AgX (three.js/Filament 구현)
@@ -62,6 +63,12 @@ void main(){
     col.r = texture2D(tScene, 0.5 + c * (1.0 + ca)).r;
     col.g = texture2D(tScene, vUv).g;
     col.b = texture2D(tScene, 0.5 + c * (1.0 - ca)).b;
+    // 낮은 내부 해상도를 늘려 그릴 때 흐려지는 만큼 윤곽을 되살린다 (밝은 광원 주변은 번지지 않게 제한)
+    if (uSharp > 0.001) {
+      vec3 n = texture2D(tScene, vUv + vec2(uTexel.x, 0.0)).rgb + texture2D(tScene, vUv - vec2(uTexel.x, 0.0)).rgb
+             + texture2D(tScene, vUv + vec2(0.0, uTexel.y)).rgb + texture2D(tScene, vUv - vec2(0.0, uTexel.y)).rgb;
+      col = max(col + clamp(col - n * 0.25, -0.5 * col, 0.5 * col) * uSharp, 0.0);
+    }
   }
   col = mix(col, texture2D(tBloom, vUv).rgb * uBloomN, uBloom);
   col *= uExposure * (1.0 - uVig * smoothstep(0.05, 0.55, r2));
@@ -88,7 +95,7 @@ export class Post {
     this.mComp = mk(COMPOSITE, {
       tScene: { value: null }, tBloom: { value: null }, uBloom: { value: 0.06 }, uBloomN: { value: 1 / 6 }, uExposure: { value: 1 }, uVig: { value: 0.32 },
       uGrain: { value: 0.035 }, uTime: { value: 0 }, uCA: { value: 0.006 }, uBlur: { value: 0 }, uSat: { value: 1.2 },
-      uContrast: { value: 1.08 }, uFade: { value: 1 }, uLift: { value: new THREE.Vector3(0, 0, 0) },
+      uContrast: { value: 1.08 }, uFade: { value: 1 }, uLift: { value: new THREE.Vector3(0, 0, 0) }, uSharp: { value: 0.12 }, uTexel: { value: new THREE.Vector2(1 / 1024, 1 / 768) },
     });
     this.levels = 6; this.samples = 4; this.w = 0; this.h = 0;
     this.main = null; this.mips = [];
@@ -99,7 +106,7 @@ export class Post {
   setSize(w, h, samples = this.samples) {
     w = Math.max(64, Math.round(w)); h = Math.max(64, Math.round(h));
     if (w === this.w && h === this.h && samples === this.samples && this.main) return;
-    this.w = w; this.h = h; this.samples = samples;
+    this.w = w; this.h = h; this.samples = samples; this.mComp.uniforms.uTexel.value.set(1 / w, 1 / h);
     this.main?.dispose(); this.mips.forEach(m => m.dispose()); this.mips = [];
     this.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthBuffer: true });
     this.main.texture.minFilter = this.main.texture.magFilter = THREE.LinearFilter;

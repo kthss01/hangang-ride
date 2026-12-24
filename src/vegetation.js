@@ -170,7 +170,7 @@ const SPECIES = {
 };
 // 같은 수종이라도 모양이 다른 개체를 섞는다 [수종, 시드]
 const VARIANTS = [['zelkova', 3], ['zelkova', 14], ['cherry', 8], ['cherry', 21], ['poplar', 5], ['willow', 9], ['willow', 17], ['bush', 4]];
-const BARK_LIN = [0.105, 0.088, 0.072];
+const BARK_LIN = [0.078, 0.068, 0.058];
 
 function genTree(seed, P) {
   const r = rng(seed), branches = [], cards = [];
@@ -448,11 +448,14 @@ function impostorMesh(trees, cells, mat) {
 }
 
 // ---------------------------------------------------------------- 잔디
+// 풀이 나지 않는 원 (텐트·돗자리 자리). 카메라에 가까운 것부터 NGX 개만 셰이더로 보낸다.
+const NGX = 14, GRASS_X = Array.from({ length: NGX }, () => new THREE.Vector3(0, 0, 0));
 const GRASS_V = `
 vec2 hgRel = mod( aOff.xy - uGrassC + uGrassP.x, uGrassP.x * 2.0 ) - uGrassP.x;
 vec2 hgXZ = uGrassC + hgRel;
 float hgFade = 1.0 - smoothstep( 0.70, 0.98, length( hgRel ) / uGrassP.x );
 float hgH = uGrassP.y * ( 0.55 + 0.9 * aOff.z ) * wGrass( hgXZ ) * hgFade;
+for ( int i = 0; i < NGX; i++ ) { vec2 hgE = hgXZ - uGrassX[i].xy; hgH *= step( uGrassX[i].z * uGrassX[i].z, dot( hgE, hgE ) ); }
 float hgVis = step( 0.012, hgH );
 float hgA = aOff.w * 6.2831853 + position.z;
 vec2 hgD = vec2( cos( hgA ), sin( hgA ) );
@@ -495,10 +498,10 @@ function grassGeometry(count, half, seed, fine) {
 }
 
 function grassLayer(count, half, height, width, seed, fine) {
-  const uni = { uGrassC: { value: new THREE.Vector2() }, uGrassP: { value: new THREE.Vector3(half, height, width) } };
+  const uni = { uGrassC: { value: new THREE.Vector2() }, uGrassP: { value: new THREE.Vector3(half, height, width) }, uGrassX: { value: GRASS_X } };
   const mat = patch(new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, side: THREE.DoubleSide }), {
     key: 'grass', foliage: true, trans: 'vec3(0.95,1.15,0.32)', spec: 0.22, uniforms: uni,
-    vpars: `attribute vec4 aOff; uniform vec2 uGrassC; uniform vec3 uGrassP; uniform float uTime; uniform vec4 uWind; uniform vec4 uBridges[${NBR}]; varying vec2 vGrass;\n#define NBR ${NBR}\n${GLSL_PX}${GLSL_WORLD}`,
+    vpars: `#define NGX ${NGX}\nattribute vec4 aOff; uniform vec2 uGrassC; uniform vec3 uGrassP; uniform vec3 uGrassX[NGX]; uniform float uTime; uniform vec4 uWind; uniform vec4 uBridges[${NBR}]; varying vec2 vGrass;\n#define NBR ${NBR}\n${GLSL_PX}${GLSL_WORLD}`,
     vrep: [
       ['#include <beginnormal_vertex>', 'vec3 objectNormal = normalize( vec3( ( aOff.z - 0.5 ) * 0.5, 1.0, ( aOff.w - 0.5 ) * 0.5 ) );'],
       ['#include <begin_vertex>', GRASS_V],
@@ -615,6 +618,7 @@ export class Vegetation {
     this.reedGeo = toGeometry(o, true);
     this.grass = [grassLayer(16000, 6.5, 0.10, 0.011, 5, true), grassLayer(16000, 18, 0.13, 0.022, 6, false)];
     this.secs = [];
+    this.bare = []; this.bareTick = 0;      // { x, z, r }: 풀을 그리지 않는 자리
   }
 
   /** 구간 i 의 나무·억새를 만들어 group 에 붙인다 (hi/lo 는 80 m 단위, 임포스터와 억새는 구간 단위) */
@@ -658,6 +662,12 @@ export class Vegetation {
         for (const m of ch.hi) m.visible = hi;
         for (const m of ch.lo) { m.visible = !far && !hi; m.castShadow = d < shadowDist; }
       }
+    }
+    if (this.bare.length && (this.bareTick++ % 20) === 0) {
+      const cx = camera.position.x, near = [];
+      for (const b of this.bare) { const dx = b.x - cx, dz = b.z - cz, d2 = dx * dx + dz * dz; if (d2 < 900) near.push([d2, b]); }
+      near.sort((p, q) => p[0] - q[0]);
+      for (let k = 0; k < NGX; k++) { const b = near[k]?.[1]; if (b) GRASS_X[k].set(b.x, b.z, b.r); else GRASS_X[k].set(0, 0, 0); }
     }
     // 잔디 패치는 시선 방향으로 밀어 화면 안쪽에 더 많이 오게 한다
     camera.getWorldDirection(_p);

@@ -19,11 +19,11 @@ const canvas = $('view');
 // rAF 가 멈춘 탭(백그라운드)에서도 로딩이 진행되도록 타이머와 경쟁시킨다
 const tick = () => new Promise(r => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 80); });
 
-// scale = 내부 렌더 해상도 배율, hi/far/sh = 식생 LOD·그림자 거리
+// px = 내부 렌더 해상도의 화소 수 상한 (화면이 커도 이만큼만 그린다), dpr = 기기 화소비 상한, hi/far/sh = 식생 LOD·그림자 거리
 export const QUALITY = {
-  low: { label: '낮음', scale: 0.62, msaa: 2, shadow: 1024, refl: 0.3, dpr: 1, grass: 0.5, hi: 70, far: 380, sh: 230 },
-  mid: { label: '보통', scale: 0.85, msaa: 4, shadow: 1024, refl: 0.45, dpr: 1.25, grass: 1, hi: 95, far: 470, sh: 400 },
-  high: { label: '높음', scale: 1.0, msaa: 4, shadow: 2048, refl: 0.5, dpr: 1.5, grass: 1, hi: 120, far: 560, sh: 400 },
+  low: { label: '낮음', px: 0.42e6, msaa: 2, shadow: 1024, refl: 0.3, dpr: 1.5, grass: 0.5, hi: 70, far: 380, sh: 230 },
+  mid: { label: '보통', px: 0.95e6, msaa: 4, shadow: 1024, refl: 0.45, dpr: 2, grass: 1, hi: 95, far: 470, sh: 400 },
+  high: { label: '높음', px: 2.1e6, msaa: 4, shadow: 2048, refl: 0.5, dpr: 2, grass: 1, hi: 120, far: 560, sh: 400 },
 };
 
 // auto = 프레임 시간을 보고 해상도(drs)와 단계를 스스로 조절
@@ -103,6 +103,11 @@ async function init() {
   const props = new Props(); app.props = props;
   for (const s of app.sections) props.buildSection(s.i, s.group);
   props.finish(scene);
+  // 텐트와 돗자리 자리에는 풀잎을 그리지 않는다
+  for (const t of props.tents) {
+    veg.bare.push({ x: t.x, z: t.z, r: 1.34 * t.s });
+    veg.bare.push({ x: t.x + Math.cos(t.rot) * 2.0 * t.s, z: t.z - Math.sin(t.rot) * 2.0 * t.s, r: 1.22 * t.s });
+  }
   await tick();
 
   progress(0.76, '자전거와 사람들');
@@ -117,13 +122,14 @@ async function init() {
   await tick();
   // 로딩 화면 뒤에서 몇 프레임을 미리 그려 셰이더를 컴파일하고, 걸린 시간으로 화질 단계를 고른다
   const gl = renderer.getContext(), px1 = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1);
-  frame(0.016); sync(); await tick(); frame(0.016); sync();
+  for (let i = 0; i < 3; i++) { frame(0.016); sync(); await tick(); }
   const t0 = performance.now();
-  for (let i = 0; i < 4; i++) frame(0.016);
+  for (let i = 0; i < 5; i++) frame(0.016);
   sync();
-  const ms = (performance.now() - t0) / 4;
+  const ms = (performance.now() - t0) / 5;
   app.benchMs = ms;
-  if (app.auto) { const q = ms > 34 ? 'low' : ms < 9.5 ? 'high' : 'mid'; if (q !== app.quality) { app.quality = q; applyQuality(); } if (ms > 22) { app.drs = W.clamp(Math.sqrt(20 / ms), 0.6, 1); resize(); } }
+  // 초당 30프레임 안팎을 지키는 선에서 해상도를 먼저 살린다
+  if (app.auto) { const q = ms > 48 ? 'low' : ms < 10 ? 'high' : 'mid'; if (q !== app.quality) { app.quality = q; applyQuality(); } if (ms > 30) { app.drs = W.clamp(Math.sqrt(26 / ms), 0.62, 1); resize(); } }
 
   progress(1, '완료');
   await tick();
@@ -162,9 +168,10 @@ function resize() {
   const w = Math.max(320, Math.round(canvas.clientWidth * dpr)), h = Math.max(240, Math.round(canvas.clientHeight * dpr));
   app.renderer.setSize(w, h, false);
   app.camera.aspect = w / h; app.camera.updateProjectionMatrix();
-  const k = q.scale * app.drs;
+  const k = Math.min(1, Math.sqrt(q.px / (w * h))) * app.drs;
   app.post.setSize(w * k, h * k, q.msaa);
   app.water.setSize(w * k * q.refl, h * k * q.refl);
+  app.post.uniforms.uSharp.value = W.clamp(0.12 + (1 / k - 1) * 0.55, 0.12, 0.7);
   app.csm.updateFrustums();
   app.viewH = h * k;
   app.onFov(app.camera.fov);
@@ -177,12 +184,12 @@ app.onFov = fov => { for (const o of [app.city, app.bridges, app.props, app.game
 function autoTune() {
   if (!app.auto || app.frameNo % 50 !== 0 || app.frameNo < 100) return;
   const ft = app.ft, order = ['low', 'mid', 'high'], i = order.indexOf(app.quality);
-  if (ft > 23.5) {
-    if (app.drs > 0.6) { app.drs = Math.max(0.6, app.drs - 0.08); resize(); }
-    else if (i > 0 && ft > 28) { app.quality = order[i - 1]; app.drs = 0.85; applyQuality(); }
-  } else if (ft < 17.4 && app.frameNo % 150 === 0) {
+  if (ft > 31) {
+    if (app.drs > 0.62) { app.drs = Math.max(0.62, app.drs - 0.08); resize(); }
+    else if (i > 0 && ft > 37) { app.quality = order[i - 1]; app.drs = 0.85; applyQuality(); }
+  } else if (ft < 21 && app.frameNo % 150 === 0) {
     if (app.drs < 1) { app.drs = Math.min(1, app.drs + 0.06); resize(); }
-    else if (i < 2 && ft < 12) { app.quality = order[i + 1]; app.drs = 0.8; applyQuality(); }
+    else if (i < 2 && ft < 12.5) { app.quality = order[i + 1]; app.drs = 0.8; applyQuality(); }
   }
 }
 
@@ -227,16 +234,16 @@ function timed(n, dt) {
 app.view = (o = {}, n = 2) => {
   Object.assign(app.cam, o);
   if (o.z !== undefined && o.x === undefined) { app.cam.x = W.px(o.z) + (o.d ?? 1); if (o.yaw === undefined) app.cam.yaw = W.pathYaw(o.z); }
-  app.shadowForce = 3; app.dbg.freeCam = true;
-  try { return timed(n, 0.016); } finally { app.dbg.freeCam = false; }
+  app.shadowForce = 3; app.dbg.freeCam = true;      // app.run() 을 부를 때까지 자유 카메라 유지
+  return timed(n, 0.016);
 };
 // 디버그: 게임을 n 프레임 진행시킨다 (게임 카메라 사용)
-app.run = (n = 2, dt = 1 / 60) => timed(n, dt);
+app.run = (n = 2, dt = 1 / 60) => { app.dbg.freeCam = false; return timed(n, dt); };
 
 function loop(now) {
   if (!app.running) return;
-  const dt = Math.min(0.05, (now - app.last) / 1000); app.last = now;
-  app.ft += (dt * 1000 - app.ft) * 0.06;
+  const raw = (now - app.last) / 1000, dt = Math.min(0.05, raw); app.last = now;
+  if (raw < 0.1) app.ft += (raw * 1000 - app.ft) * 0.06;      // 탭이 가려져 프레임이 드문드문 올 때는 성능 측정에서 뺀다
   try { frame(dt); autoTune(); } catch (e) { app.running = false; fail(e); return; }
   requestAnimationFrame(loop);
 }

@@ -101,6 +101,8 @@ vec3 hgBump(vec3 sp, vec3 sn, vec2 dH){
 const HG_LIGHT_F = `
 #include <lights_fragment_end>
 { float hgV = hgSkyVis( vWPos );
+  // 하늘빛만으로는 그늘이 지나치게 파랗다: 주변 사물에서 되튀는 빛만큼 채도를 낮춘다
+  reflectedLight.indirectDiffuse = mix( vec3( dot( reflectedLight.indirectDiffuse, vec3( 0.2126, 0.7152, 0.0722 ) ) ), reflectedLight.indirectDiffuse, 0.62 );
   reflectedLight.indirectDiffuse *= hgV;
   reflectedLight.indirectSpecular *= mix( hgV, 1.0, 0.12 );
 #ifdef HG_SPEC

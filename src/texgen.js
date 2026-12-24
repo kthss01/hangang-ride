@@ -40,19 +40,19 @@ float H(vec2 uv){
   vec3 w = worley(uv * 170.0, vec2(170.0));
   vec3 w2 = worley(uv * 64.0 + 3.7, vec2(64.0));
   float st = smoothstep(0.55, 0.12, w.x) * (0.45 + 0.55 * w.z);
-  float st2 = smoothstep(0.5, 0.15, w2.x) * step(0.70, w2.z);
+  float st2 = smoothstep(0.5, 0.15, w2.x) * step(0.84, w2.z);
   float h = 0.30 + 0.42 * max(st, st2 * 1.15) + (fbm(uv * 12.0, vec2(12.0)) - 0.5) * 0.22;
   return clamp(h - crackF(uv) * 0.5, 0.0, 1.0);
 }
 vec3 A(vec2 uv, float h){
   vec3 w = worley(uv * 170.0, vec2(170.0));
   vec3 w2 = worley(uv * 64.0 + 3.7, vec2(64.0));
-  vec3 stone = mix(vec3(0.15, 0.148, 0.145), vec3(0.34, 0.33, 0.31), w.z);
-  stone = mix(stone, vec3(0.24, 0.18, 0.13), step(0.88, w.z) * 0.7);
-  float sm = max(smoothstep(0.5, 0.18, w.x), smoothstep(0.5, 0.15, w2.x) * step(0.70, w2.z));
-  vec3 c = mix(vec3(0.058, 0.058, 0.061), stone, sm * 0.86);
-  c *= 0.78 + 0.44 * fbm(uv * 6.0 + 1.3, vec2(6.0));
-  c *= 0.72 + 0.5 * h;
+  vec3 stone = mix(vec3(0.098, 0.097, 0.095), vec3(0.205, 0.20, 0.19), w.z * w.z);
+  stone = mix(stone, vec3(0.16, 0.125, 0.095), step(0.9, w.z) * 0.6);
+  float sm = max(smoothstep(0.5, 0.18, w.x), smoothstep(0.5, 0.15, w2.x) * step(0.84, w2.z));
+  vec3 c = mix(vec3(0.060, 0.060, 0.063), stone, sm * 0.8);
+  c *= 0.80 + 0.40 * fbm(uv * 6.0 + 1.3, vec2(6.0));
+  c *= 0.80 + 0.36 * h;
   return c * (1.0 - 0.75 * crackF(uv));
 }
 float R(vec2 uv, float h){ return 0.93 - 0.22 * smoothstep(0.5, 0.8, h); }
@@ -99,15 +99,20 @@ float R(vec2 uv, float h){ return 0.9; }
 `,
   // 잔디 바닥 (4m 타일): 가까이서는 풀잎 인스턴스가 덮고, 멀리서는 이 텍스처가 잔디로 보인다
   grass: `
+// 여러 방향으로 누운 풀잎 결. k 는 정수 전단이라 타일 경계가 이어진다.
+float strk(vec2 uv, float k, vec2 f, float s){ return vnoise(vec2(uv.x + k * uv.y, uv.y) * f + s, f); }
 float H(vec2 uv){
-  return clamp(0.5 * vnoise(uv * vec2(420.0, 130.0), vec2(420.0, 130.0)) + 0.5 * vnoise(uv.yx * vec2(390.0, 150.0) + 9.0, vec2(390.0, 150.0)), 0.0, 1.0);
+  float a = strk(uv, 0.0, vec2(470.0, 84.0), 0.0), b = strk(uv, 1.0, vec2(430.0, 76.0), 3.1), c = strk(uv, -1.0, vec2(450.0, 80.0), 7.7);
+  float d = strk(uv.yx, 0.0, vec2(460.0, 88.0), 11.3), e = strk(uv.yx, 1.0, vec2(420.0, 78.0), 17.9), g = strk(uv.yx, -1.0, vec2(440.0, 82.0), 23.3);
+  float m = max(max(max(a, b), max(c, d)), max(e, g));
+  return clamp(smoothstep(0.52, 0.98, m) * (0.75 + 0.25 * vnoise(uv * 160.0 + 5.0, vec2(160.0))), 0.0, 1.0);
 }
 vec3 A(vec2 uv, float h){
   float m = fbm(uv * 7.0, vec2(7.0)), n = fbm(uv * 48.0 + 3.0, vec2(48.0));
-  vec3 c = mix(vec3(0.040, 0.075, 0.016), vec3(0.105, 0.165, 0.038), h);
-  c = mix(c, vec3(0.16, 0.21, 0.055), smoothstep(0.55, 0.85, n) * 0.6);
-  c = mix(c, vec3(0.20, 0.17, 0.07), smoothstep(0.62, 0.8, m) * 0.28 * h);
-  return c * (0.82 + 0.36 * m);
+  vec3 c = mix(vec3(0.026, 0.050, 0.011), vec3(0.098, 0.158, 0.036), h);
+  c = mix(c, vec3(0.15, 0.20, 0.05), smoothstep(0.55, 0.85, n) * 0.5 * h);
+  c = mix(c, vec3(0.19, 0.165, 0.07), smoothstep(0.62, 0.8, m) * 0.26 * h);
+  return c * (0.84 + 0.32 * m);
 }
 float R(vec2 uv, float h){ return 0.9; }
 `,
@@ -185,7 +190,7 @@ float R(vec2 uv, float h){ return 0.1; }
 
 // size: 텍스처 해상도, bump: 노멀 세기, tile: 한 타일의 실제 크기(m) — 재질에서 UV 배율 계산에 사용
 const SPECS = {
-  asphalt: { size: 1024, bump: 5.0, tile: 2 },
+  asphalt: { size: 1024, bump: 3.6, tile: 2 },
   paver: { size: 1024, bump: 4.0, tile: 2 },
   concrete: { size: 512, bump: 2.5, tile: 2 },
   grass: { size: 1024, bump: 2.0, tile: 4 },

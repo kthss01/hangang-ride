@@ -39,7 +39,7 @@ const TERRAIN_MAP = `
   float under = wUnder(zz);
   float edgeD = min(min(abs(pd + ${f(E_BIKE)}), abs(pd - ${f(E_BIKE)})), min(abs(pd - ${f(E_W0)}), abs(pd - ${f(E_W1)})));
   float worn = (1.0 - smoothstep(0.0, 0.6, edgeD)) * smoothstep(0.30, 0.70, nB + nC * 0.4 - 0.2);
-  float bare = smoothstep(0.80, 0.92, nA * 0.6 + nB * 0.55) * 0.8;
+  float bare = smoothstep(0.80, 0.92, nA * 0.6 + nB * 0.55) * 0.42;
   float wDirt = clamp(max(under, max(worn, bare)), 0.0, 1.0);
   float wRock = smoothstep(bd + 0.6 + nB * 1.2, bd + 2.0 + nB * 1.2, pd);
   vec3 alb = mix(grass, dirt.rgb * mix(0.8, 1.1, nA), wDirt);
@@ -65,6 +65,19 @@ const PATH_MAP = `
   float lane = exp(-pow((abs(d) - 0.95) / 0.55, 2.0));
   albB *= 1.0 + 0.10 * lane;
   float roughB = an.a - 0.06 * lane;
+  // 보수 흔적: 타르로 메운 가로 균열, 새로 깐 아스팔트 조각
+  float ci = floor(s / 19.0), ch = hgVn(vec2(ci * 3.17, 0.5));
+  float cw = (fract(s / 19.0) - 0.5) * 19.0 + (hgVn(vec2(d * 1.4 + ci * 5.0, 2.5)) - 0.5) * 1.5 + (ch - 0.5) * 9.0;
+  float tar = (1.0 - smoothstep(0.014, 0.034, abs(cw))) * step(0.52, ch) * step(abs(d), 1.98);
+  float pi_ = floor(s / 67.0), ph = hgVn(vec2(pi_ * 1.91, 7.5)), ph2 = hgVn(vec2(pi_ * 4.3, 19.5));
+  float ps = s - (pi_ + 0.5) * 67.0 - (ph - 0.5) * 34.0, pl = 1.6 + ph2 * 3.4;
+  float pd0 = ph2 > 0.5 ? 0.12 : -1.92, pd1 = pd0 + 1.8;
+  float pin = step(abs(ps), pl) * step(pd0, d) * step(d, pd1) * step(0.42, ph);
+  float pe = min(min(abs(abs(ps) - pl), abs(d - pd0)), abs(d - pd1));
+  tar = max(tar, (1.0 - smoothstep(0.012, 0.03, pe)) * step(abs(ps), pl + 0.03) * step(pd0 - 0.03, d) * step(d, pd1 + 0.03) * step(0.42, ph));
+  albB *= 1.0 - 0.24 * pin;
+  albB = mix(albB, vec3(0.022, 0.022, 0.024), tar * 0.9);
+  roughB = mix(roughB + 0.03 * pin, 0.64, tar);
   float red = 0.0, zebra = 0.0;
   for (int i = 0; i < NCROSS; i++){
     float ds = abs(s - uCross[i]);
