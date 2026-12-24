@@ -13,7 +13,7 @@ const STEP = 1 / 120;
 const TOD_RATE = 0.72 / 480;          // 주행 중 시간 흐름 (게임 시간 h / 실제 초): 골든아워에 출발하면 노을 무렵 도착
 // 둘러보기 카메라 순서
 const SHOTS = [['sideL', 9], ['chase', 8], ['static', 14], ['high', 8], ['front', 8], ['fp', 9], ['sideR', 8], ['wheel', 6]];
-const CAMS = [['fp', '1인칭'], ['tp', '3인칭'], ['high', '높은 시점']];
+const CAMS = [['tp', '3인칭'], ['fp', '1인칭'], ['high', '높은 시점']];
 const STORE = 'hangang-ride';
 const _t = new THREE.Vector3(), _a = new THREE.Vector3();
 

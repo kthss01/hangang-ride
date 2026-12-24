@@ -185,7 +185,7 @@ export function patch(mat, o = {}) {
 
 // 월드 좌표 기준 텍스처 (UV 없는 도형용). map 의 알파에 높이가 들어 있으면 범프도 적용.
 export const WORLD_UV = {
-  fpars: `uniform float uTexScale; uniform float uBump;
+  fpars: `uniform float uTexScale; uniform float uBump; uniform vec3 uSunDir;
 vec2 hgTriUv(){
   vec3 n = abs(normalize(cross(dFdx(vWPos), dFdy(vWPos))));
   return (n.y > 0.6 ? vWPos.xz : (n.x > n.z ? vWPos.zy : vWPos.xy)) * uTexScale;
@@ -198,7 +198,13 @@ vec2 hgTriUv(){
 #endif`],
     ['#include <normal_fragment_maps>', `
 #ifdef USE_MAP
-  normal = hgBump( - vViewPosition, normal, vec2( dFdx( hgTex.a ), dFdy( hgTex.a ) ) * uBump );
+  { vec3 hgGeoN = normal;
+    normal = hgBump( - vViewPosition, normal, vec2( dFdx( hgTex.a ), dFdy( hgTex.a ) ) * uBump );
+    // 해를 등진 면에서 요철 법선만 해 쪽을 향해 점점이 빛나는 것을 막는다
+    vec3 hgSunV = normalize( ( viewMatrix * vec4( uSunDir, 0.0 ) ).xyz );
+    float hgG = dot( hgGeoN, hgSunV ), hgNl = dot( normal, hgSunV ), hgLim = max( hgG, 0.0 ) + 0.03;
+    if ( hgG < 0.15 && hgNl > hgLim ) normal = normalize( normal - hgSunV * ( hgNl - hgLim ) );
+  }
 #endif`],
   ],
 };
