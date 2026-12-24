@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>한강 라이딩</title>
+<meta name="claude:search" content="한강 자전거도로를 달리는 실사풍 3D 자전거 게임. 반포에서 여의도까지 다리 밑을 지나며 페달을 밟고, 다른 라이더를 피해 기록을 잰다. 낮·골든아워·노을·밤 시간대를 바꿀 수 있는 1인칭 라이딩 시뮬레이터로, 브라우저에서 three.js 로 절차적으로 그린다. Han River cycling game, bike ride simulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f4f1ea;--dim:rgba(244,241,234,.72);--glass:rgba(16,20,26,.46);--line:rgba(244,241,234,.2);--yellow:#f0b323;--blue:#2d6cdf}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#141a22;color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;touch-action:none}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--yellow);outline-offset:2px}
+.num{font-family:"Barlow Semi Condensed","Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums}
+
+/* 주행 HUD */
+#hud{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .5s}
+#hud.on{opacity:1}
+#hud>*{position:absolute;text-shadow:0 1px 10px rgba(0,0,0,.55)}
+#speed{left:clamp(14px,3vw,34px);bottom:clamp(14px,3vw,30px);line-height:1}
+#speed b{font-size:clamp(60px,10vw,108px);font-weight:600;letter-spacing:-.02em}
+#speed span{font-size:17px;color:var(--dim);margin-left:6px}
+#stamina{margin-top:10px;width:clamp(150px,22vw,230px);height:5px;background:rgba(244,241,234,.22);border-radius:3px;overflow:hidden}
+#stamina i{display:block;height:100%;width:100%;background:var(--ink);transform-origin:left;transition:background .2s}
+#stats{margin-top:9px;display:flex;gap:18px;font-size:15px;color:var(--dim)}
+#stats b{color:var(--ink);font-weight:600;font-size:19px;margin-left:5px}
+#next{top:clamp(12px,2.4vw,22px);left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 150px));text-align:center}
+#next .row{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;gap:10px}
+#next .row b{font-size:18px;font-weight:700}
+#bar{position:relative;height:4px;margin-top:8px;background:rgba(244,241,234,.26);border-radius:2px}
+#bar i{position:absolute;left:0;top:0;height:100%;background:var(--yellow);border-radius:2px}
+#bar s{position:absolute;top:-4px;width:2px;height:12px;background:var(--ink);opacity:.75}
+#clock{top:clamp(12px,2.4vw,22px);left:clamp(14px,3vw,34px);font-size:15px;color:var(--dim)}
+#clock b{color:var(--ink);font-size:19px;font-weight:600;margin-right:6px}
+#toast{left:50%;top:24%;transform:translate(-50%,8px);padding:11px 20px;background:var(--glass);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(10px);font-size:17px;font-weight:500;opacity:0;transition:opacity .35s,transform .35s;white-space:nowrap;text-shadow:none}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#tools{right:clamp(10px,2vw,22px);top:clamp(10px,2vw,20px);display:flex;gap:8px;pointer-events:auto;text-shadow:none}
+#tools button{height:44px;min-width:44px;padding:0 13px;border-radius:10px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(10px);font-size:14px;font-weight:500}
+#tools button:hover{background:rgba(16,20,26,.66)}
+#keys{right:clamp(14px,3vw,30px);bottom:clamp(14px,3vw,26px);font-size:13px;color:var(--dim);text-align:right;line-height:1.75}
+#keys kbd{font:inherit;color:var(--ink);padding:1px 6px;border:1px solid var(--line);border-radius:5px;background:rgba(16,20,26,.3)}
+#fps{left:50%;bottom:8px;transform:translateX(-50%);font-size:12px;color:var(--dim);display:none}
+
+/* 터치 조작 */
+#touch{display:none;pointer-events:none}
+#touch button{position:absolute;pointer-events:auto;width:76px;height:76px;border-radius:50%;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(8px);font-size:15px;font-weight:700;text-shadow:none;touch-action:none}
+#tL{left:18px;bottom:150px}#tR{left:108px;bottom:150px}#tB{right:108px;bottom:150px}#tS{right:18px;bottom:150px}
+.touch #touch{display:block}.touch #keys{display:none}
+
+/* 겹침 화면 */
+.overlay{position:fixed;inset:0;display:grid;place-items:center;padding:20px;overflow:auto;transition:opacity .6s;touch-action:pan-y}
+.overlay[hidden]{display:none}
+.overlay.out{opacity:0;pointer-events:none}
+#loading{background:linear-gradient(#1b2a44 0%,#4a4660 46%,#c8744a 78%,#f0a85a 100%)}
+#loading .box{width:min(420px,100%);text-align:center}
+h1{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;font-size:clamp(40px,8vw,64px);line-height:1.05;margin:0;letter-spacing:.01em}
+#loading p{margin:10px 0 26px;color:var(--dim)}
+#lbar{height:4px;background:rgba(244,241,234,.25);border-radius:2px;overflow:hidden}
+#lbar i{display:block;height:100%;width:0;background:var(--ink);transition:width .25s}
+#lmsg{margin-top:12px;font-size:14px;color:var(--dim);min-height:1.5em}
+#start{align-items:end;justify-items:start;padding:clamp(18px,4vw,48px);background:linear-gradient(to top,rgba(10,14,20,.78) 0%,rgba(10,14,20,.3) 45%,rgba(10,14,20,0) 70%)}
+#start .box{width:min(620px,100%)}
+#start .lead{margin:10px 0 20px;font-size:17px;color:var(--dim);max-width:34em}
+.opts{display:flex;flex-wrap:wrap;gap:8px 22px;margin-bottom:20px}
+.opts div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.opts span{font-size:14px;color:var(--dim);margin-right:4px}
+.chip{height:44px;padding:0 15px;border-radius:22px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(10px);font-size:15px}
+.chip[aria-pressed=true]{background:var(--ink);color:#141a22;border-color:var(--ink);font-weight:700}
+.go{height:56px;padding:0 34px;border-radius:28px;border:0;background:var(--yellow);color:#1a1505;font-size:19px;font-weight:700}
+.go:hover{filter:brightness(1.08)}
+.ghost{height:56px;padding:0 24px;border-radius:28px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(10px);font-size:16px;font-weight:500}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+#start .help{margin-top:16px;font-size:14px;color:var(--dim)}
+#finish{background:rgba(10,14,20,.5);backdrop-filter:blur(6px)}
+#finish .box{width:min(520px,100%);padding:30px;background:rgba(16,20,26,.74);border:1px solid var(--line);border-radius:18px}
+#finish h2{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;font-size:38px;line-height:1.1;margin:0 0 4px}
+#finish dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;margin:22px 0 26px}
+#finish dt{font-size:14px;color:var(--dim)}
+#finish dd{margin:0;font-size:34px;font-weight:600;line-height:1.1}
+#finish dd small{font-size:15px;color:var(--dim);font-weight:500;margin-left:4px}
+#err{position:fixed;left:16px;right:16px;bottom:16px;padding:14px 16px;background:#3a1418;border:1px solid #a8444c;border-radius:10px;font-size:14px;white-space:pre-wrap;user-select:text;-webkit-user-select:text}
+#err[hidden]{display:none}
+@media(max-width:640px){#keys{display:none}#next{width:calc(100vw - 28px);top:66px}#clock{display:none}#tools button{padding:0 10px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="한강 자전거도로 3D 화면"></canvas>
+
+<div id="hud">
+  <div id="clock"><b class="num" id="hClock">18:54</b><span id="hTod">골든아워</span></div>
+  <div id="next">
+    <div class="row"><span>다음 <b id="hNext">동작대교</b></span><span class="num" id="hNextD">640 m</span></div>
+    <div id="bar"><i id="hProg"></i></div>
+  </div>
+  <div id="tools">
+    <button id="bCam" title="시점 전환 (C)">시점</button>
+    <button id="bTod" title="시간대 바꾸기 (T)">시간대</button>
+    <button id="bSnd" title="소리 켜기/끄기 (M)">소리</button>
+    <button id="bQ" title="화질 (Q)">화질</button>
+  </div>
+  <div id="toast" role="status"></div>
+  <div id="speed">
+    <b class="num" id="hSpeed">0</b><span>km/h</span>
+    <div id="stamina" title="체력"><i id="hSta"></i></div>
+    <div id="stats"><span>거리<b class="num" id="hDist">0.00</b> km</span><span>시간<b class="num" id="hTime">00:00</b></span></div>
+  </div>
+  <div id="keys"><kbd>W</kbd> 페달 · <kbd>S</kbd> 브레이크 · <kbd>A</kbd><kbd>D</kbd> 조향<br><kbd>Shift</kbd> 스퍼트 · <kbd>Space</kbd> 벨 · 드래그로 둘러보기</div>
+  <div id="fps" class="num"></div>
+  <div id="touch">
+    <button id="tL" aria-label="왼쪽">◀</button><button id="tR" aria-label="오른쪽">▶</button>
+    <button id="tB" aria-label="브레이크">정지</button><button id="tS" aria-label="스퍼트">스퍼트</button>
+  </div>
+</div>
+
+<div id="start" class="overlay" hidden>
+  <div class="box">
+    <h1>한강 라이딩</h1>
+    <p class="lead">반포한강공원에서 여의도까지 3.5km. 다리 네 개를 지나며 자전거도로를 달립니다.</p>
+    <div class="opts">
+      <div id="oTod"><span>시간대</span></div>
+      <div id="oQ"><span>화질</span></div>
+    </div>
+    <div class="btns"><button class="go" id="bStart">출발</button><button class="ghost" id="bTour">둘러보기</button></div>
+    <p class="help">W·↑ 페달, S·↓ 브레이크, A·D·←·→ 조향, Shift 스퍼트, Space 벨, C 시점, T 시간대. 터치 기기는 화면 버튼으로 조작합니다.</p>
+  </div>
+</div>
+
+<div id="finish" class="overlay" hidden>
+  <div class="box">
+    <h2>여의도 도착</h2>
+    <div id="fSub" style="color:var(--dim)"></div>
+    <dl>
+      <div><dt>기록</dt><dd class="num" id="fTime">00:00</dd></div>
+      <div><dt>평균 속도</dt><dd class="num"><span id="fAvg">0</span><small>km/h</small></dd></div>
+      <div><dt>최고 속도</dt><dd class="num"><span id="fMax">0</span><small>km/h</small></dd></div>
+      <div><dt>추월 / 충돌</dt><dd class="num"><span id="fPass">0</span> / <span id="fHit">0</span></dd></div>
+    </dl>
+    <div class="btns"><button class="go" id="bAgain">다시 달리기</button><button class="ghost" id="bFree">계속 달리기</button></div>
+  </div>
+</div>
+
+<div id="loading" class="overlay">
+  <div class="box">
+    <h1>한강 라이딩</h1>
+    <p>3D 장면을 만드는 중입니다</p>
+    <div id="lbar"><i id="lfill"></i></div>
+    <div id="lmsg">준비 중</div>
+  </div>
+</div>
+<div id="err" hidden></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
