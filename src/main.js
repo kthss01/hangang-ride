@@ -7,6 +7,7 @@ import { Environment } from './env.js';
 import { Post } from './post.js';
 import { makeGroundMaterials, buildGround } from './terrain.js';
 import { Water } from './water.js';
+import { Vegetation } from './vegetation.js';
 import * as W from './world.js';
 
 const $ = id => document.getElementById(id);
@@ -20,7 +21,7 @@ export const QUALITY = {
   high: { label: '높음', scale: 1.0, msaa: 4, shadow: 2048, refl: 0.5, dpr: 1.5 },
 };
 
-const app = { quality: 'mid', time: 0, sections: [], running: false };
+const app = { quality: 'mid', time: 0, sections: [], running: false, frameNo: 0, shadowForce: 4, dbg: {} };
 window.__hg = app;
 
 function progress(p, msg) { $('lfill').style.width = (p * 100).toFixed(0) + '%'; if (msg) $('lmsg').textContent = msg; }
@@ -44,7 +45,7 @@ async function init() {
     lightDirection: new THREE.Vector3(-0.5, -0.3, 0.8).normalize(), lightMargin: 260, lightFar: 1400, lightIntensity: 1,
   });
   csm.fade = true;
-  csm.lights.forEach((l, i) => { l.shadow.bias = [-0.00006, -0.00014, -0.0004][i]; l.shadow.normalBias = [0.02, 0.05, 0.18][i]; l.layers.enable(1); });
+  csm.lights.forEach((l, i) => { l.shadow.bias = [-0.00006, -0.00014, -0.0004][i]; l.shadow.normalBias = [0.02, 0.05, 0.18][i]; l.shadow.autoUpdate = false; l.layers.enable(1); });
   setCSM(csm); app.csm = csm;
 
   progress(0.04, '텍스처 굽는 중');
@@ -71,7 +72,16 @@ async function init() {
     g.add(o.terrain, o.path, o.curb);
     scene.add(g);
     app.sections.push({ i, zA: W.Z_MAX - i * W.SECTION, group: g });
-    if (i % 6 === 5) { progress(0.3 + 0.2 * i / W.N_SECTIONS); await tick(); }
+    if (i % 6 === 5) { progress(0.3 + 0.12 * i / W.N_SECTIONS); await tick(); }
+  }
+
+  progress(0.42, '나무와 잔디');
+  await tick();
+  const veg = new Vegetation(T, renderer); app.veg = veg;
+  for (const g of veg.grass) scene.add(g.mesh);
+  for (const s of app.sections) {
+    veg.buildSection(s.i, s.group);
+    if (s.i % 6 === 5) { progress(0.42 + 0.14 * s.i / W.N_SECTIONS); await tick(); }
   }
 
   // 임시 카메라 (플레이어 모듈 연결 전)
@@ -107,14 +117,32 @@ function frame(dt) {
   camera.position.set(c.x, c.y, c.z);
   camera.rotation.set(c.pitch, c.yaw, 0, 'YXZ');
   camera.updateMatrixWorld();
+  app.veg.update(camera);
   csm.update();
   renderer.info.reset();
-  water.render(renderer, scene, camera);
+  if (!app.dbg.noWater) water.render(renderer, scene, camera);
+  // 그림자: 가까운 단계는 매 프레임, 먼 단계는 2·3 프레임에 한 번만 다시 그린다
+  const n = app.frameNo++, L = csm.lights, all = app.shadowForce > 0;
+  if (all) app.shadowForce--;
+  L[0].shadow.needsUpdate = !app.dbg.noShadow; L[1].shadow.needsUpdate = !app.dbg.noShadow && (all || n % 2 === 0); L[2].shadow.needsUpdate = !app.dbg.noShadow && (all || n % 3 === 1);
   renderer.shadowMap.needsUpdate = true;
   post.uniforms.uExposure.value = env.exposure;
   post.render(scene, camera, app.time);
 }
 app.frame = frame;
+// 디버그: 카메라를 옮기고 n 프레임을 직접 그린다 (백그라운드 탭에서는 rAF 가 돌지 않는다)
+app.view = (o = {}, n = 2) => {
+  Object.assign(app.cam, o);
+  if (o.z !== undefined && o.x === undefined) { app.cam.x = W.px(o.z) + (o.d ?? 1); if (o.yaw === undefined) app.cam.yaw = W.pathYaw(o.z); }
+  app.shadowForce = 3;
+  const gl = app.renderer.getContext(), px1 = new Uint8Array(4);
+  frame(0.016); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1); // 셰이더 컴파일·그림자 갱신을 측정에서 뺀다
+  const t0 = performance.now();
+  for (let i = 0; i < n; i++) frame(0.016);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1);
+  const r = app.renderer.info.render;
+  return { ms: +((performance.now() - t0) / n).toFixed(1), calls: r.calls, tris: r.triangles, programs: app.renderer.info.programs.length };
+};
 
 function loop(now) {
   if (!app.running) return;

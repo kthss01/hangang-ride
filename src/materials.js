@@ -103,6 +103,9 @@ const HG_LIGHT_F = `
 { float hgV = hgSkyVis( vWPos );
   reflectedLight.indirectDiffuse *= hgV;
   reflectedLight.indirectSpecular *= mix( hgV, 1.0, 0.12 );
+#ifdef HG_SPEC
+  reflectedLight.directSpecular *= HG_SPEC; reflectedLight.indirectSpecular *= HG_SPEC;
+#endif
 #ifndef HG_NO_LAMPS
   vec3 hgWn = inverseTransformDirection( geometryNormal, viewMatrix );
   reflectedLight.directDiffuse += hgLamps( vWPos, hgWn ) * BRDF_Lambert( material.diffuseColor );
@@ -120,7 +123,7 @@ function foliageChunk() {
 	float hgWrap = saturate( ( dot( geometryNormal, directLight.direction ) + 0.6 ) / 1.6 );
 	float hgBack = pow( saturate( dot( - geometryViewDir, directLight.direction ) ), 2.5 );
 	irradiance = directLight.color * hgWrap * 0.82;
-	reflectedLight.directDiffuse += directLight.color * hgBack * HG_TRANS * material.diffuseColor;
+	reflectedLight.directDiffuse += directLight.color * hgBack * HG_TRANS * material.diffuseColor * RECIPROCAL_PI;
 	#endif`);
 }
 let _foliage = null;
@@ -141,16 +144,17 @@ function rep(src, target, replacement, name) {
  * o.vrep / o.frep    [찾을 문자열, 바꿀 문자열] 목록
  * o.foliage  잎 투과 조명 사용
  * o.lamps    false 면 가로등 계산 생략
- * o.shadows  false 면 CSM 미적용 (그림자를 받지 않는 재질)
+ * o.spec     반사광 배율 (잎·풀처럼 반사가 과하면 안 되는 재질)
  */
 export function patch(mat, o = {}) {
   const key = o.key || 'std';
   mat.defines = mat.defines || {};
   if (o.defines) Object.assign(mat.defines, o.defines);
   if (o.lamps === false) mat.defines.HG_NO_LAMPS = '';
-  if (o.foliage) { mat.defines.HG_FOLIAGE = ''; mat.defines.HG_TRANS = o.trans || 'vec3(0.55,0.62,0.16)'; }
+  if (o.spec !== undefined) mat.defines.HG_SPEC = Number(o.spec).toFixed(3);
+  if (o.foliage) { mat.defines.HG_FOLIAGE = ''; mat.defines.HG_TRANS = o.trans || 'vec3(1.20,1.42,0.46)'; }
   let csmCb = null;
-  if (csm && o.shadows !== false) { csm.setupMaterial(mat); csmCb = mat.onBeforeCompile; }
+  if (csm) { csm.setupMaterial(mat); csmCb = mat.onBeforeCompile; } // 그림자를 받지 않는 재질도 CSM 을 거쳐야 조명이 한 번만 더해진다
   mat.onBeforeCompile = shader => {
     if (csmCb) csmCb(shader);
     for (const k in U) shader.uniforms[k] = U[k];

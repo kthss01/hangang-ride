@@ -123,8 +123,8 @@ export function makeGroundMaterials(T) {
     frep: [['#include <map_fragment>', PATH_MAP], ['#include <roughnessmap_fragment>', 'float roughnessFactor = hgRough;'], ['#include <normal_fragment_maps>', NORMAL_REP]],
   });
   // 경계석: 1m 마다 줄눈
-  const curb = worldMat({ map: T.concrete.map, roughness: 0.88, color: 0xd8d6d0 }, {
-    scale: 0.5, bump: 0.5, key: 'curb',
+  const curb = worldMat({ map: T.concrete.map, roughness: 0.95, color: 0xb9b6ae }, {
+    scale: 0.5, bump: 0.12, key: 'curb',
     extra: { frep: [['#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( 0.0, 0.03, abs( fract( vWPos.z ) - 0.5 ) ) );']] },
   });
   return { terrain, path, curb };
