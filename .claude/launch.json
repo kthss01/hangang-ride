@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "hangang",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/serve.mjs"],
+      "port": 5173
+    },
+    {
+      "name": "hangang-artifact",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/serve.mjs", "--root", "dist-artifact"],
+      "port": 5183
+    }
+  ]
+}
