@@ -68,7 +68,7 @@ vec3 skyBase(vec3 rd){
   float az = max(dot(normalize(rd.xz + vec2(1e-5)), uSunXZ), 0.0);
   vec3 c = mix(uHorizon, uZenith, 1.0 - exp(-y * 3.4));
   c += uHorizonSun * (0.25 * az + 0.75 * pow(az, 5.0)) * exp(-y * 6.5);
-  c += uSunCol * (0.030 * pow(sd, 8.0) + 0.09 * pow(sd, 64.0) + 0.30 * pow(sd, 900.0)) * uDisc;
+  c += uSunCol * (0.035 * pow(sd, 8.0) + 0.10 * pow(sd, 48.0) + 0.42 * pow(sd, 500.0) + 2.4 * pow(sd, 6000.0)) * uDisc;
   return mix(c, fogTint(rd), exp(-y * 22.0));
 }
 void main(){
@@ -109,7 +109,7 @@ void main(){
     col += vec3(0.92, 0.94, 1.0) * uMoon * (smoothstep(0.99986, 0.99992, mm) * 5.0 + pow(max(mm, 0.0), 260.0) * 0.22);
     // 태양 원반
     float mu = dot(rd, uSunDir);
-    col += uSunCol * uDisc * 26.0 * smoothstep(0.99990, 0.99996, mu);
+    col += uSunCol * uDisc * 70.0 * smoothstep(0.99993, 0.99998, mu);
     col = mix(col, amb + sunC * 1.2, ci * hf * (1.0 - m));
     col = mix(col, cc, m * hf * 0.94);
 #endif

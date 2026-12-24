@@ -53,19 +53,26 @@ function broadleafAtlas() {
 function willowTexture() {
   const Wd = 256, Hd = 1024, cv = document.createElement('canvas'); cv.width = Wd; cv.height = Hd;
   const ctx = cv.getContext('2d'), r = rng(23);
-  for (let s = 0; s < 9; s++) {
-    const xn = (s + 0.2 + r() * 0.6) / 9, x0 = Wd * (0.08 + 0.84 * xn), len = Hd * (0.42 + 0.56 * Math.sin(Math.PI * xn)) * (0.82 + 0.18 * r()), sway = (r() - 0.5) * 30, z = r();
-    ctx.strokeStyle = `hsl(70,30%,${20 + z * 10}%)`; ctx.lineWidth = 1.6; ctx.beginPath();
+  const NS = 15, order = [];
+  for (let s = 0; s < NS; s++) order.push([s, r()]);
+  order.sort((p, q) => p[1] - q[1]);
+  for (const [s, z] of order) {
+    // 가닥은 위쪽 가운데에서 부채꼴로 퍼졌다가 아래로 늘어진다 (카드 윗변이 직선으로 보이지 않게)
+    const xn = (s + 0.2 + r() * 0.6) / NS, x0 = Wd * (0.05 + 0.90 * xn), len = Hd * (0.44 + 0.54 * Math.sin(Math.PI * xn)) * (0.82 + 0.18 * r()), sway = (r() - 0.5) * 26;
+    ctx.strokeStyle = `hsl(70,30%,${15 + z * 8}%)`; ctx.lineWidth = 1.6; ctx.beginPath();
     const pts = [];
-    for (let k = 0; k <= 40; k++) { const u = k / 40; pts.push([x0 + Math.sin(u * 2.4 + s) * 9 + sway * u * u, u * len]); }
+    for (let k = 0; k <= 48; k++) {
+      const u = k / 48, sp = 1 - Math.pow(1 - Math.min(1, u / 0.2), 2);
+      pts.push([Wd / 2 + (x0 - Wd / 2) * sp + Math.sin(u * 2.4 + s) * 7 * sp + sway * u * u, u * len]);
+    }
     ctx.moveTo(pts[0][0], pts[0][1]); for (const p of pts) ctx.lineTo(p[0], p[1]); ctx.stroke();
-    for (let k = 2; k <= 40; k++) for (const side of [-1, 1]) {
-      if (r() < 0.25) continue;
-      const [x, y] = pts[k], ll = 20 + r() * 12;
-      leafShape(ctx, x, y, ll, 3.2 + r() * 1.4, Math.PI / 2 + side * (0.35 + r() * 0.5), `hsl(${72 + r() * 22},${38 + r() * 16}%,${20 + z * 14 + r() * 6}%)`, 'hsla(80,30%,44%,0.4)');
+    for (let k = 1; k <= 48; k++) for (const side of [-1, 1]) {
+      if (r() < 0.12) continue;
+      const [x, y] = pts[k], ll = 22 + r() * 14;
+      leafShape(ctx, x, y, ll, 3.6 + r() * 1.6, Math.PI / 2 + side * (0.35 + r() * 0.55), `hsl(${74 + r() * 22},${36 + r() * 14}%,${14 + z * 11 + r() * 5}%)`, 'hsla(80,30%,36%,0.4)');
     }
   }
-  return canvasTexture(cv, { fill: [78, 98, 40], aniso: 4 });
+  return canvasTexture(cv, { fill: [58, 76, 30], aniso: 4 });
 }
 
 // 억새·갈대 포기
@@ -74,13 +81,13 @@ function reedTexture() {
   const ctx = cv.getContext('2d'), r = rng(37);
   ctx.lineCap = 'round';
   const stems = [];
-  for (let s = 0; s < 46; s++) stems.push({ a: (r() - 0.5) * 0.9, h: Hd * (0.5 + 0.46 * r()), c: (r() - 0.5) * 0.5, plume: r() < 0.42, z: r(), x: Wd / 2 + (r() - 0.5) * 70 });
+  for (let s = 0; s < 46; s++) stems.push({ a: (r() - 0.5) * 0.9, h: Hd * (0.5 + 0.46 * r()), c: (r() - 0.5) * 0.5, plume: r() < 0.28, z: r(), x: Wd / 2 + (r() - 0.5) * 70 });
   stems.sort((p, q) => p.z - q.z);
   for (const s of stems) {
     const tipX = s.x + Math.sin(s.a) * s.h + s.c * s.h * 0.35, tipY = Hd - Math.cos(s.a) * s.h;
     const cxp = s.x + Math.sin(s.a) * s.h * 0.55, cyp = Hd - s.h * 0.6;
     const g = ctx.createLinearGradient(0, Hd, 0, tipY);
-    g.addColorStop(0, `hsl(${62 + r() * 20},${32 + r() * 14}%,${16 + s.z * 10}%)`); g.addColorStop(1, `hsl(${48 + r() * 18},${34 + r() * 14}%,${30 + s.z * 16}%)`);
+    g.addColorStop(0, `hsl(${80 + r() * 20},${34 + r() * 14}%,${13 + s.z * 8}%)`); g.addColorStop(1, `hsl(${62 + r() * 22},${34 + r() * 12}%,${24 + s.z * 13}%)`);
     ctx.strokeStyle = g; ctx.lineWidth = s.plume ? 2.6 : 3.4 + r() * 2.5;
     ctx.beginPath(); ctx.moveTo(s.x, Hd); ctx.quadraticCurveTo(cxp, cyp, tipX, tipY); ctx.stroke();
     if (s.plume) {
@@ -88,12 +95,12 @@ function reedTexture() {
       for (let k = 0; k < 150; k++) {
         const u = r(), w = Math.sin(u * Math.PI) * 13 + 2, off = (r() - 0.5) * 2 * w;
         const bx = tipX - ux * u * 120 - uy * off * 0.3, by = tipY - uy * u * 120 + ux * off * 0.3;
-        ctx.strokeStyle = `hsla(${34 + r() * 16},${26 + r() * 16}%,${58 + r() * 24}%,0.8)`; ctx.lineWidth = 1.3;
+        ctx.strokeStyle = `hsla(${40 + r() * 16},${20 + r() * 14}%,${50 + r() * 22}%,0.8)`; ctx.lineWidth = 1.3;
         ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - uy * off + ux * 9, by + ux * off + uy * 9 - 5); ctx.stroke();
       }
     }
   }
-  return canvasTexture(cv, { fill: [112, 108, 62], aniso: 4 });
+  return canvasTexture(cv, { fill: [72, 88, 40], aniso: 4 });
 }
 
 // ---------------------------------------------------------------- 바람 (나무·억새 공용 정점 변위)
@@ -534,12 +541,15 @@ function placeSection(i) {
     if (bd > 24 && r() < 0.5) add('cherry', 9 + r() * (bd - 16), z + 8 + r() * 10);
   }
   // 호안의 억새
-  for (let z = zA; z > zA - SECTION; z -= 1.1 + r() * 1.6) {
+  for (let z = zA; z > zA - SECTION; z -= 0.8 + r() * 1.5) {
     if (bridgeNear(z, 2)) continue;
-    const dens = Math.sin(z * 0.045) + Math.sin(z * 0.013 + 2);
-    if (dens < -0.2) continue;
-    const d = bankD(z) + 0.4 + r() * 3.4, x = px(z) + d;
-    reeds.push({ x, y: groundH(x, z) - 0.1, z, rot: r() * TAU, s: 0.8 + 0.6 * r(), tint: r() });
+    const dens = Math.sin(z * 0.045) + Math.sin(z * 0.013 + 2) + (r() - 0.5) * 0.8;
+    if (dens < -0.1) continue;
+    const n = dens > 0.7 ? 2 : 1;
+    for (let k = 0; k < n; k++) {
+      const d = bankD(z) + 0.2 + r() * r() * 5.2, x = px(z) + d, zz = z + (r() - 0.5) * 1.4;
+      reeds.push({ x, y: groundH(x, zz) - 0.1, z: zz, rot: r() * TAU, s: 0.55 + 1.15 * r() * r() + 0.25 * Math.max(0, dens), tint: r() });
+    }
   }
   // 제방 아래 키 큰 풀
   for (let z = zA; z > zA - SECTION; z -= 3 + r() * 5) {
@@ -571,7 +581,7 @@ export class Vegetation {
     this.fol = {
       leaf: foliageMaterials(this.tex.leaf),
       willow: foliageMaterials(this.tex.willow, 'vec3(1.25,1.40,0.50)'),
-      reed: foliageMaterials(this.tex.reed, 'vec3(1.30,1.20,0.75)'),
+      reed: foliageMaterials(this.tex.reed, 'vec3(1.10,1.25,0.50)'),
     };
     this.fol.reed.mat.roughness = 0.75;
     this.barkMat = patch(new THREE.MeshStandardMaterial({ map: T.bark.map, normalMap: T.bark.normal, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.92, metalness: 0 }), {
@@ -651,6 +661,14 @@ export class Vegetation {
     camera.getWorldDirection(_p);
     const l = Math.hypot(_p.x, _p.z) || 1;
     for (const g of this.grass) g.uni.uGrassC.value.set(camera.position.x + _p.x / l * g.half * 0.55, camera.position.z + _p.z / l * g.half * 0.55);
+  }
+
+  /** 원경용 나무 판 (강 건너 둔치·섬). trees: [{ sp, x, y, z, s, tint }] */
+  makeImpostors(trees) {
+    for (const t of trees) { const vs = this.byName[t.sp]; t.v = vs[((t.tint * 977) | 0) % vs.length]; }
+    const m = impostorMesh(trees, this.cells, this.impMat);
+    m.visible = true;
+    return m;
   }
 
   setGrassDensity(k) { for (const g of this.grass) g.mesh.geometry.instanceCount = Math.round(g.max * k); }

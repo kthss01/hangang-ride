@@ -8,6 +8,9 @@ import { Post } from './post.js';
 import { makeGroundMaterials, buildGround } from './terrain.js';
 import { Water } from './water.js';
 import { Vegetation } from './vegetation.js';
+import { City } from './city.js';
+import { Bridges } from './bridges.js';
+import { Props } from './props.js';
 import * as W from './world.js';
 
 const $ = id => document.getElementById(id);
@@ -16,8 +19,8 @@ const canvas = $('view');
 const tick = () => new Promise(r => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 80); });
 
 export const QUALITY = {
-  low: { label: '낮음', scale: 0.66, msaa: 0, shadow: 1024, refl: 0.3, dpr: 1 },
-  mid: { label: '보통', scale: 0.85, msaa: 4, shadow: 2048, refl: 0.45, dpr: 1.25 },
+  low: { label: '낮음', scale: 0.66, msaa: 2, shadow: 1024, refl: 0.3, dpr: 1 },
+  mid: { label: '보통', scale: 0.85, msaa: 4, shadow: 1024, refl: 0.45, dpr: 1.25 },
   high: { label: '높음', scale: 1.0, msaa: 4, shadow: 2048, refl: 0.5, dpr: 1.5 },
 };
 
@@ -40,7 +43,7 @@ async function init() {
   app.scene = scene; app.camera = camera;
 
   const csm = new CSM({
-    camera, parent: scene, cascades: 3, maxFar: 340, mode: 'custom', shadowMapSize: 2048,
+    camera, parent: scene, cascades: 3, maxFar: 340, mode: 'custom', shadowMapSize: QUALITY[app.quality].shadow,
     customSplitsCallback: (n, near, far, out) => { out.push(22 / far, 85 / far, 1); },
     lightDirection: new THREE.Vector3(-0.5, -0.3, 0.8).normalize(), lightMargin: 260, lightFar: 1400, lightIntensity: 1,
   });
@@ -84,6 +87,21 @@ async function init() {
     if (s.i % 6 === 5) { progress(0.42 + 0.14 * s.i / W.N_SECTIONS); await tick(); }
   }
 
+  progress(0.58, '도시와 스카이라인');
+  await tick();
+  const city = new City({ veg, terrainMat: gm.terrain }); scene.add(city.group); app.city = city;
+  await tick();
+
+  progress(0.66, '다리');
+  await tick();
+  const bridges = new Bridges(T); scene.add(bridges.group); app.bridges = bridges;
+  progress(0.72, '길가 시설물');
+  await tick();
+  const props = new Props(); app.props = props;
+  for (const s of app.sections) props.buildSection(s.i, s.group);
+  props.finish(scene);
+  await tick();
+
   // 임시 카메라 (플레이어 모듈 연결 전)
   app.cam = { x: W.px(0) + 1, y: 1.6, z: 0, yaw: W.pathYaw(0), pitch: -0.06 };
 
@@ -106,6 +124,7 @@ function resize() {
   app.post.setSize(w * q.scale, h * q.scale, q.msaa);
   app.water.setSize(w * q.scale * q.refl, h * q.scale * q.refl);
   app.csm.updateFrustums();
+  for (const o of [app.city, app.bridges, app.props]) o.setViewport(h * q.scale, app.camera.fov);
 }
 
 function frame(dt) {
@@ -118,6 +137,8 @@ function frame(dt) {
   camera.rotation.set(c.pitch, c.yaw, 0, 'YXZ');
   camera.updateMatrixWorld();
   app.veg.update(camera);
+  app.city.update(app.time, camera, env.night);
+  app.bridges.update(app.time, camera);
   csm.update();
   renderer.info.reset();
   if (!app.dbg.noWater) water.render(renderer, scene, camera);

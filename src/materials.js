@@ -20,7 +20,7 @@ export const U = {
   uFogP: { value: new THREE.Vector3(0.0002, 1 / 380, 1) }, // 밀도, 높이 감쇠, 최대 불투명도
   uBridges: { value: OCCLUDERS.map(o => new THREE.Vector4(o.z, o.hw, o.bottom, 0)) },
   uLampOn: { value: 0 },
-  uLampCol: { value: new THREE.Color(1, 0.78, 0.5) },
+  uLampCol: { value: new THREE.Color(40, 32.5, 23) },   // 가로등 광도 (색 × 세기)
   uNight: { value: 0 },
   uWind: { value: new THREE.Vector4(0.8, 0.6, 1, 0) }, // 방향 xz, 세기, 돌풍
   uHead: { value: new THREE.Vector4(0, 0, 0, 0) },     // 전조등 위치 xyz, 세기
@@ -78,7 +78,7 @@ vec3 hgLamps(vec3 wp, vec3 wn){
       float lz = (zi + float(k)) * ${f(LAMP_GAP)};
       vec3 L = vec3(wPx(lz) + ${f(LAMP_D + LAMP_ARM)}, ${f(LAMP_H - 0.15)}, lz) - wp;
       float d2 = dot(L, L); L *= inversesqrt(d2);
-      acc += max(dot(wn, L), 0.0) * pow(max(L.y, 0.0), 1.3) / (d2 + 1.5);
+      acc += max(dot(wn, L), 0.0) * pow(max(L.y, 0.0), 1.3) / (d2 + 2.5);
     }
     acc *= uLampCol * uLampOn;
   }
@@ -108,22 +108,28 @@ const HG_LIGHT_F = `
 #endif
 #ifndef HG_NO_LAMPS
   vec3 hgWn = inverseTransformDirection( geometryNormal, viewMatrix );
-  reflectedLight.directDiffuse += hgLamps( vWPos, hgWn ) * BRDF_Lambert( material.diffuseColor );
+  vec3 hgLp = hgLamps( vWPos, hgWn );
+#ifdef HG_FOLIAGE
+  hgLp = min( hgLp * 0.7, vec3( 4.0, 3.3, 2.4 ) );
+#endif
+  reflectedLight.directDiffuse += hgLp * BRDF_Lambert( material.diffuseColor );
 #endif
 }
 `;
 
-// 잎 재질용: 감싸는 확산광 + 역광 투과
-const IRR = 'vec3 irradiance = dotNL * directLight.color;';
+// 잎 재질용: 감싸는 확산광 + 역광 투과.
+// 반사광에는 원래의 N·L 을 그대로 써야 한다 (감싼 값을 쓰면 N·L, N·V 가 모두 0 인 잎에서 가시성 항이 폭주해 하얗게 탄다).
+const IRR_DIFF = 'reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );';
 function foliageChunk() {
   const src = THREE.ShaderChunk.lights_physical_pars_fragment;
-  if (!src.includes(IRR)) console.warn('[materials] foliage hook not found');
-  return src.replace(IRR, `${IRR}
-	#ifdef HG_FOLIAGE
+  if (!src.includes(IRR_DIFF)) console.warn('[materials] foliage hook not found');
+  return src.replace(IRR_DIFF, `#ifdef HG_FOLIAGE
 	float hgWrap = saturate( ( dot( geometryNormal, directLight.direction ) + 0.6 ) / 1.6 );
 	float hgBack = pow( saturate( dot( - geometryViewDir, directLight.direction ) ), 2.5 );
-	irradiance = directLight.color * hgWrap * 0.82;
+	reflectedLight.directDiffuse += directLight.color * hgWrap * 0.82 * BRDF_Lambert( material.diffuseColor );
 	reflectedLight.directDiffuse += directLight.color * hgBack * HG_TRANS * material.diffuseColor * RECIPROCAL_PI;
+	#else
+	${IRR_DIFF}
 	#endif`);
 }
 let _foliage = null;

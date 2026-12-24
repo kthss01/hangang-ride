@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three.module.min.js';
 
 const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion();
 const _up = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3(), _mid = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
+const _bs = new THREE.Vector3(), _bu = new THREE.Vector3(), _bx = new THREE.Vector3(1, 0, 0);
 
 export class GeoBatch {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; this.count = 0; this.extra = {}; }
@@ -44,6 +45,19 @@ export class GeoBatch {
     const g = new THREE.SphereGeometry(r, ws, hs); if (sx !== 1 || sy !== 1 || sz !== 1) g.scale(sx, sy, sz);
     _m.makeTranslation(x, y, z);
     return this.add(g, _m, color);
+  }
+
+  /** a → c 를 잇는 사각 단면 부재 (면마다 평평한 법선). w = 가로 폭, h = 세로 높이 */
+  beam(a, c, w, h, color = null) {
+    _d.subVectors(c, a); if (_d.lengthSq() < 1e-8) return this;
+    _d.normalize();
+    _bs.crossVectors(_d, Math.abs(_d.y) > 0.95 ? _bx : _up).normalize(); _bu.crossVectors(_bs, _d).normalize();
+    const P = (p, i, j) => [p.x + _bs.x * i * w / 2 + _bu.x * j * h / 2, p.y + _bs.y * i * w / 2 + _bu.y * j * h / 2, p.z + _bs.z * i * w / 2 + _bu.z * j * h / 2];
+    this.quad(P(a, 1, -1), P(a, 1, 1), P(c, 1, 1), P(c, 1, -1), [_bs.x, _bs.y, _bs.z], color);
+    this.quad(P(a, -1, -1), P(a, -1, 1), P(c, -1, 1), P(c, -1, -1), [-_bs.x, -_bs.y, -_bs.z], color);
+    this.quad(P(a, -1, 1), P(a, 1, 1), P(c, 1, 1), P(c, -1, 1), [_bu.x, _bu.y, _bu.z], color);
+    this.quad(P(a, -1, -1), P(a, 1, -1), P(c, 1, -1), P(c, -1, -1), [-_bu.x, -_bu.y, -_bu.z], color);
+    return this;
   }
 
   /** 사각형 한 장 (a,b,c,d 반시계) */
